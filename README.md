@@ -81,6 +81,12 @@ cd frontend && npm run build     # outputs to frontend/dist
 cd backend  && npm start         # or deploy with pm2 / a process manager
 ```
 
+## Updating a live store
+Deploy `backend` and `frontend` from the same version, backend first. If only the frontend is updated, new screens
+get "Route not found" (404) from the old server and the dashboard says "The server needs an update".
+To check the server, open `<your API address>/shifts/current`, for example `http://localhost:5000/api/shifts/current`.
+A current server says you are not signed in; an old one says "Route not found".
+
 ## Notes
 - MongoDB must run as a replica set (Atlas always does), because sales use transactions. For a local server, start
   `mongod --replSet rs0` and run `rs.initiate()` once in `mongosh`.

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingCart, Package, TrendingUp, ClipboardList, PackageCheck, Receipt, CreditCard } from 'lucide-react';
+import { ShoppingCart, Package, TrendingUp, ClipboardList, PackageCheck, Receipt, CreditCard, ServerCog } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import ColumnChart from '../components/ColumnChart';
 import Delta from '../components/Delta';
@@ -61,6 +61,17 @@ export default function Dashboard() {
     return (
       <PageShell title="Dashboard">
         {failed ? <EmptyState icon={TrendingUp} title="Couldn't load the dashboard">Check your connection and reload the page.</EmptyState> : <Loading />}
+      </PageShell>
+    );
+  }
+
+  // Servers from before v12 answer without these, which means only the frontend was updated.
+  if (!data.today || !data.daily || !data.hourly) {
+    return (
+      <PageShell title="Dashboard">
+        <EmptyState icon={ServerCog} title="The server needs an update">
+          This app is newer than the server it is connected to. Deploy the backend folder from the same version, then reload the page.
+        </EmptyState>
       </PageShell>
     );
   }

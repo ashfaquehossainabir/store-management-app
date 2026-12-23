@@ -6,6 +6,7 @@ import { useSettings } from '../hooks/useSettings';
 import { MOBILE, TABLET, useMediaQuery } from '../hooks/useMediaQuery';
 import AccountModal from './AccountModal';
 import CommandSearch from './CommandSearch';
+import ErrorBoundary from './ErrorBoundary';
 import Sidebar from './Sidebar';
 import Toaster from './Toaster';
 import Topbar from './Topbar';
@@ -94,7 +95,7 @@ export default function AppLayout() {
 
       <div className="app-content">
         <Topbar {...shared} mobile={isMobile} onSearch={() => setSearchOpen(true)} />
-        <Suspense fallback={<Loading />}><Outlet /></Suspense>
+        <ErrorBoundary key={pathname}><Suspense fallback={<Loading />}><Outlet /></Suspense></ErrorBoundary>
       </div>
 
       {isMobile && (
