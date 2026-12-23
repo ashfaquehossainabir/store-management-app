@@ -50,6 +50,12 @@ export function AuthProvider({ children }) {
     return res.data.user;
   };
 
+  /** Keeps the signed-in user and its saved copy in step after an account change. */
+  const updateUser = (next) => {
+    localStorage.setItem('sf-user', JSON.stringify(next));
+    setUser(next);
+  };
+
   const logout = () => {
     localStorage.removeItem('sf-token');
     localStorage.removeItem('sf-user');
@@ -58,7 +64,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, setUser }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -17,6 +17,10 @@ import ActivityLog from './pages/ActivityLog';
 import Users from './pages/Users';
 import Settings from './pages/Settings';
 import ProtectedRoute from './components/ProtectedRoute';
+import AppLayout from './components/AppLayout';
+
+const MANAGERS = ['admin', 'manager'];
+const ADMINS = ['admin'];
 
 export default function App() {
   const { loading } = useAuth();
@@ -35,70 +39,24 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-      <Route path="/pos" element={<ProtectedRoute><POS /></ProtectedRoute>} />
-      <Route path="/products" element={<ProtectedRoute><Products /></ProtectedRoute>} />
-      <Route
-        path="/products/stock-history"
-        element={
-          <ProtectedRoute allowedRoles={['admin', 'manager']}>
-            <StockHistory />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="/categories" element={<ProtectedRoute><Categories /></ProtectedRoute>} />
-      <Route path="/customers" element={<ProtectedRoute><Customers /></ProtectedRoute>} />
-      <Route
-        path="/suppliers"
-        element={
-          <ProtectedRoute allowedRoles={['admin', 'manager']}>
-            <Suppliers />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/purchases"
-        element={
-          <ProtectedRoute allowedRoles={['admin', 'manager']}>
-            <Purchases />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="/invoices" element={<ProtectedRoute><Invoices /></ProtectedRoute>} />
-      <Route path="/invoices/:id" element={<ProtectedRoute><InvoiceDetail /></ProtectedRoute>} />
-      <Route
-        path="/reports"
-        element={
-          <ProtectedRoute allowedRoles={['admin', 'manager']}>
-            <Reports />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/users"
-        element={
-          <ProtectedRoute allowedRoles={['admin']}>
-            <Users />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/activity-log"
-        element={
-          <ProtectedRoute allowedRoles={['admin']}>
-            <ActivityLog />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/settings"
-        element={
-          <ProtectedRoute allowedRoles={['admin']}>
-            <Settings />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="*" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+
+      <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/pos" element={<POS />} />
+        <Route path="/products" element={<Products />} />
+        <Route path="/products/stock-history" element={<ProtectedRoute allowedRoles={MANAGERS}><StockHistory /></ProtectedRoute>} />
+        <Route path="/categories" element={<Categories />} />
+        <Route path="/customers" element={<Customers />} />
+        <Route path="/suppliers" element={<ProtectedRoute allowedRoles={MANAGERS}><Suppliers /></ProtectedRoute>} />
+        <Route path="/purchases" element={<ProtectedRoute allowedRoles={MANAGERS}><Purchases /></ProtectedRoute>} />
+        <Route path="/invoices" element={<Invoices />} />
+        <Route path="/invoices/:id" element={<InvoiceDetail />} />
+        <Route path="/reports" element={<ProtectedRoute allowedRoles={MANAGERS}><Reports /></ProtectedRoute>} />
+        <Route path="/users" element={<ProtectedRoute allowedRoles={ADMINS}><Users /></ProtectedRoute>} />
+        <Route path="/activity-log" element={<ProtectedRoute allowedRoles={ADMINS}><ActivityLog /></ProtectedRoute>} />
+        <Route path="/settings" element={<ProtectedRoute allowedRoles={ADMINS}><Settings /></ProtectedRoute>} />
+        <Route path="*" element={<Dashboard />} />
+      </Route>
     </Routes>
   );
 }

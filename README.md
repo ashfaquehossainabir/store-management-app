@@ -2,8 +2,19 @@
 
 A full-stack store / retail management application (POS, inventory, invoicing) built
 for any kind of shop — grocery, general store, boutique, electronics, pharmacy, etc.
-The UI look, layout, and responsive behavior follow the same design language as the
-TaskFlow ERP reference app (dark/light theme, collapsible sidebar, card-based pages).
+
+## Interface
+- Styles live in `frontend/src/styles/`. Change colours, fonts and corner radius in
+  `tokens.css` and the whole app follows, in both the light and dark theme.
+- `layout.css` holds the sidebar and mobile navigation, `components.css` the shared
+  parts (buttons, tables, modals, charts) and `pages.css` page-specific layout.
+- Shared React parts are in `frontend/src/components/ui.jsx`.
+
+| Screen | Navigation | Lists | Point of Sale |
+|---|---|---|---|
+| 1180px and up | Full sidebar, collapsible | Tables | Cart beside products |
+| 768 to 1179px | Icon rail, menu button opens labels | Tables, or two-column cards in portrait | Cart beside products from 1000px, slide-over below |
+| Under 768px | Bottom tab bar and drawer | Cards | Full-screen cart |
 
 ## Stack
 - **Frontend:** React 18 + Vite, React Router, Axios, lucide-react icons
@@ -19,10 +30,13 @@ TaskFlow ERP reference app (dark/light theme, collapsible sidebar, card-based pa
 - **Purchase Orders:** create POs to suppliers, receive stock (auto-updates inventory)
 - **Invoices:** searchable list, detail view, record additional payments, void/refund,
   and **download a PDF invoice** for a hard copy
+- **Account settings:** click your avatar to change your name, email or password, delete your
+  account, or sign out (the main admin account can't be deleted)
 - **Team & Access:** admin-only user management
 - **Store Settings:** store profile, currency, tax rate, invoice number prefix
-- Fully responsive: desktop, laptop, tablet, and mobile (collapsible/off-canvas sidebar)
-- Light & dark theme toggle
+- Fully responsive: desktop, laptop, tablet, and mobile (sidebar, icon rail or bottom tab bar)
+- Sun and moon switch for light and dark mode, plus an Auto option (follows the device) under
+  Account settings, Appearance; remembered on each device
 
 ## Project structure
 ```

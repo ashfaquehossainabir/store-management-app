@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ShieldCheck, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
+import { ShieldCheck, Trash2 } from 'lucide-react';
 import PageShell from '../components/PageShell';
-import Spinner from '../components/Spinner';
 import ConfirmModal from '../components/ConfirmModal';
+import { Badge, EmptyState, Loading, Pagination } from '../components/ui';
 import api from '../api/axios';
 
 const ACTION_LABELS = {
@@ -17,20 +17,26 @@ const ACTION_LABELS = {
   user_activate: 'Activated user',
   user_deactivate: 'Deactivated user',
   user_delete: 'Deleted user',
+  account_email_change: 'Changed own email',
+  account_password_change: 'Changed own password',
+  account_delete: 'Deleted own account',
 };
 
-const ACTION_COLOR = {
-  login: 'var(--status-delivered)',
-  sale_void: 'var(--status-hold)',
-  sale_refund: 'var(--status-hold)',
-  sale_delete: 'var(--status-cancelled)',
-  purchase_cancel: 'var(--status-hold)',
-  purchase_delete: 'var(--status-cancelled)',
-  user_create: 'var(--status-delivered)',
-  user_role_change: 'var(--accent-violet)',
-  user_activate: 'var(--status-delivered)',
-  user_deactivate: 'var(--status-hold)',
-  user_delete: 'var(--status-cancelled)',
+const ACTION_TONE = {
+  login: 'good',
+  sale_void: 'warn',
+  sale_refund: 'warn',
+  sale_delete: 'bad',
+  purchase_cancel: 'warn',
+  purchase_delete: 'bad',
+  user_create: 'good',
+  user_role_change: 'violet',
+  user_activate: 'good',
+  user_deactivate: 'warn',
+  user_delete: 'bad',
+  account_email_change: 'violet',
+  account_password_change: 'violet',
+  account_delete: 'bad',
 };
 
 export default function ActivityLog() {
@@ -71,85 +77,51 @@ export default function ActivityLog() {
 
   return (
     <PageShell title="Activity Log" subtitle="An audit trail of sensitive actions taken across the store.">
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 18, justifyContent: 'space-between' }}>
-        <select value={action} onChange={(e) => setAction(e.target.value)} style={{ width: 'auto', minWidth: 180 }}>
+      <div className="toolbar">
+        <select value={action} onChange={(e) => setAction(e.target.value)} aria-label="Action">
           <option value="">All actions</option>
-          {Object.entries(ACTION_LABELS).map(([key, label]) => (
-            <option key={key} value={key}>{label}</option>
-          ))}
+          {Object.entries(ACTION_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
-        <button
-          className="btn btn-danger btn-sm"
-          onClick={() => setShowDeleteAll(true)}
-          disabled={items.length === 0 && !loading}
-        >
-          <Trash2 size={14} style={{ marginRight: 6 }} />
-          Delete All
+        <button className="btn btn-danger-quiet push" onClick={() => setShowDeleteAll(true)} disabled={items.length === 0 && !loading}>
+          <Trash2 size={17} /> Delete all
         </button>
       </div>
 
-      {showDeleteAll && (
-        <ConfirmModal
-          title="Delete all activity logs?"
-          message="This will permanently delete the entire audit trail. This action cannot be undone."
-          confirmLabel="Delete All"
-          danger
-          busy={deleting}
-          onConfirm={deleteAll}
-          onClose={() => setShowDeleteAll(false)}
-        />
-      )}
-
-      {loading ? (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><Spinner size={26} /></div>
+      {loading && items.length === 0 ? (
+        <Loading />
       ) : items.length === 0 ? (
-        <div className="empty-state card"><ShieldCheck size={28} style={{ opacity: 0.4, marginBottom: 10 }} /><div>No activity recorded yet.</div></div>
+        <EmptyState icon={ShieldCheck} title="No activity recorded">Sign-ins, voids, refunds and user changes are logged here.</EmptyState>
       ) : (
         <>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Action</th>
-                  <th>Item</th>
-                  <th className="hide-mobile">Details</th>
-                  <th className="hide-mobile">By</th>
-                  <th style={{ textAlign: 'right' }}>Date</th>
-                </tr>
-              </thead>
+          <div className={`table-wrap${loading ? ' is-refreshing' : ''}`}>
+            <table className="data-table">
+              <thead><tr><th>Item</th><th>Action</th><th>Details</th><th>By</th><th className="num">Date</th></tr></thead>
               <tbody>
                 {items.map((a) => (
                   <tr key={a._id}>
-                    <td>
-                      <span
-                        className="badge"
-                        style={{
-                          color: ACTION_COLOR[a.action] || 'var(--text-secondary)',
-                          background: `color-mix(in srgb, ${ACTION_COLOR[a.action] || 'var(--text-secondary)'} 14%, transparent)`,
-                          border: `1px solid color-mix(in srgb, ${ACTION_COLOR[a.action] || 'var(--text-secondary)'} 40%, transparent)`,
-                        }}
-                      >
-                        {ACTION_LABELS[a.action] || a.action}
-                      </span>
-                    </td>
-                    <td style={{ fontWeight: 600 }}>{a.entityLabel || '—'}</td>
-                    <td className="hide-mobile" style={{ color: 'var(--text-secondary)' }}>{a.details || '—'}</td>
-                    <td className="hide-mobile" style={{ color: 'var(--text-secondary)' }}>{a.userName}</td>
-                    <td style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>{new Date(a.createdAt).toLocaleString()}</td>
+                    <td className="cell-main cell-clip">{a.entityLabel || 'No item'}</td>
+                    <td className="cell-status"><Badge tone={ACTION_TONE[a.action]}>{ACTION_LABELS[a.action] || a.action}</Badge></td>
+                    <td className={`muted cell-clip${a.details ? '' : ' is-empty'}`} data-label="Details">{a.details}</td>
+                    <td className="muted" data-label="By">{a.userName}</td>
+                    <td className="num muted" data-label="Date">{new Date(a.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-
-          {pages > 1 && (
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, alignItems: 'center', marginTop: 18 }}>
-              <button className="btn btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}><ChevronLeft size={14} /></button>
-              <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Page {page} of {pages}</span>
-              <button className="btn btn-sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}><ChevronRight size={14} /></button>
-            </div>
-          )}
+          <Pagination page={page} pages={pages} onChange={setPage} />
         </>
+      )}
+
+      {showDeleteAll && (
+        <ConfirmModal
+          title="Delete all activity logs?"
+          message="This will permanently delete the entire audit trail. This cannot be undone."
+          confirmLabel="Delete all"
+          busy={deleting}
+          onConfirm={deleteAll}
+          onClose={() => setShowDeleteAll(false)}
+        />
       )}
     </PageShell>
   );

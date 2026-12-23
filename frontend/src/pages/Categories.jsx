@@ -4,7 +4,7 @@ import PageShell from '../components/PageShell';
 import Modal from '../components/Modal';
 import ConfirmModal from '../components/ConfirmModal';
 import SearchInput from '../components/SearchInput';
-import Spinner from '../components/Spinner';
+import { Alert, EmptyState, Field, FormActions, IconButton, Loading } from '../components/ui';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 
@@ -80,66 +80,43 @@ export default function Categories() {
   return (
     <PageShell
       title="Categories"
-      subtitle="Organize your products into categories."
-      actions={canManage && <button className="btn btn-primary" onClick={openNew}><Plus size={15} /> New Category</button>}
+      subtitle="Organize your products so they're quick to find at the till."
+      actions={canManage && <button className="btn btn-primary" onClick={openNew}><Plus size={17} /> New category</button>}
     >
-      <div style={{ marginBottom: 18 }}>
-        <SearchInput value={search} onChange={setSearch} placeholder="Search categories…" />
-      </div>
+      <div className="toolbar"><SearchInput value={search} onChange={setSearch} placeholder="Search categories…" /></div>
 
-      {error && !showForm && <div style={{ color: 'var(--text-error)', fontSize: 13, marginBottom: 12 }}>{error}</div>}
+      {error && !showForm && <Alert standalone>{error}</Alert>}
 
-      {loading ? (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><Spinner size={26} /></div>
+      {loading && categories.length === 0 ? (
+        <Loading />
       ) : filtered.length === 0 ? (
-        <div className="empty-state card">
-          <Tags size={28} style={{ opacity: 0.4, marginBottom: 10 }} />
-          <div>No categories found.</div>
-        </div>
+        <EmptyState icon={Tags} title="No categories found">{search ? 'Try a different search.' : 'Add one to start grouping products.'}</EmptyState>
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Description</th>
-                {canManage && <th style={{ textAlign: 'right' }}>Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((c) => (
-                <tr key={c._id}>
-                  <td style={{ fontWeight: 600 }}>{c.name}</td>
-                  <td style={{ color: 'var(--text-secondary)' }}>{c.description || '—'}</td>
-                  {canManage && (
-                    <td style={{ textAlign: 'right' }}>
-                      <button className="btn btn-sm" onClick={() => openEdit(c)} style={{ marginRight: 6 }}><Pencil size={13} /></button>
-                      <button className="btn btn-sm btn-danger" onClick={() => setDeleting(c)}><Trash2 size={13} /></button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className={`tile-grid${loading ? ' is-refreshing' : ''}`}>
+          {filtered.map((c) => (
+            <li className="card tile" key={c._id}>
+              <div className="tile-body">
+                <h2>{c.name}</h2>
+                <p className="muted">{c.description || 'No description'}</p>
+              </div>
+              {canManage && (
+                <div className="row-actions">
+                  <IconButton label={`Edit ${c.name}`} icon={Pencil} onClick={() => openEdit(c)} />
+                  <IconButton label={`Delete ${c.name}`} icon={Trash2} className="danger" onClick={() => setDeleting(c)} />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
 
       {showForm && (
-        <Modal title={editing ? 'Edit Category' : 'New Category'} onClose={() => setShowForm(false)} width={420}>
-          <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div>
-              <label>Name</label>
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus />
-            </div>
-            <div>
-              <label>Description</label>
-              <textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            </div>
-            {error && <div style={{ color: 'var(--text-error)', fontSize: 12.5 }}>{error}</div>}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button type="button" className="btn" onClick={() => setShowForm(false)} disabled={busy}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-            </div>
+        <Modal title={editing ? 'Edit category' : 'New category'} onClose={() => setShowForm(false)} width={440}>
+          <form onSubmit={submit} className="stack">
+            <Field label="Name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus /></Field>
+            <Field label="Description"><textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
+            <Alert>{error}</Alert>
+            <FormActions busy={busy} onCancel={() => setShowForm(false)} label={editing ? 'Save changes' : 'Add category'} />
           </form>
         </Modal>
       )}
@@ -148,7 +125,7 @@ export default function Categories() {
         <ConfirmModal
           title="Delete category?"
           message={`This will permanently delete "${deleting.name}".`}
-          confirmLabel="Delete"
+          confirmLabel="Delete category"
           busy={busy}
           onConfirm={confirmDelete}
           onClose={() => setDeleting(null)}

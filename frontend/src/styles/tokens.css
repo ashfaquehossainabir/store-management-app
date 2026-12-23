@@ -1,0 +1,109 @@
+/* Design tokens. Change colours, radii and type here and the whole app follows. */
+:root {
+  --bg: #f2f5fc;
+  --surface: #ffffff;
+  --surface-2: #f7f9fe;
+  --inset: #ecf1fb;
+  --border: #d2dbed;
+  --border-soft: #e3e9f6;
+
+  --text: #0f1a36;
+  --text-2: #455375;
+  --text-3: #5d6b8c;
+
+  --brand: #1f5eee;
+  --brand-strong: #174bc7;
+  --brand-soft: #e2ebff;
+  --brand-text: #1a51d3;
+  --on-brand: #ffffff;
+  --gold: #f4b740;
+  --on-gold: #2c1f03;
+
+  /* Navigation: deep blue in light mode, dark gray in dark mode. */
+  --navy: #0c1a3e;
+  --navy-2: #182b5c;
+  --navy-line: #22366b;
+  --navy-text: #b9c7e8;
+  --navy-muted: #8ea0cb;
+  --tip: #0c1a3e;
+
+  --good: #14724a;      --good-bg: #e0f4e8;
+  --warn: #875406;      --warn-bg: #fcf0d6;
+  --bad: #b3342b;       --bad-bg: #fbe8e5;
+  --info: #0b667f;      --info-bg: #dcf2f8;
+  --violet: #6546bd;    --violet-bg: #eee9fb;
+  --bad-solid: #b3342b;
+
+  --chart: #2a68f2;
+  --chart-quiet: #86a9f8;
+  --grid: #e3e9f5;
+
+  --scrim: rgba(10, 20, 48, 0.5);
+  --shadow-1: 0 1px 2px rgba(16, 36, 88, 0.05), 0 6px 20px -12px rgba(16, 36, 88, 0.14);
+  --shadow-2: 0 10px 28px -10px rgba(16, 36, 88, 0.26);
+  --shadow-3: 0 24px 64px -16px rgba(10, 24, 60, 0.42);
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+
+  --font: 'Figtree', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-receipt: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --control-h: 40px;
+  --gutter: 32px;
+  --tabbar-h: 0px;
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --bg: #17181b;
+  --surface: #212226;
+  --surface-2: #26282c;
+  --inset: #2e3035;
+  --border: #45484f;
+  --border-soft: #313338;
+
+  --text: #eeeff1;
+  --text-2: #b7bac1;
+  --text-3: #999da6;
+
+  --brand: #2f6bea;
+  --brand-strong: #2459cf;
+  --brand-soft: #24355c;
+  --brand-text: #8db3ff;
+
+  --navy: #1c1d20;
+  --navy-2: #2e3035;
+  --navy-line: #313338;
+  --navy-text: #b7bac1;
+  --navy-muted: #959aa3;
+  --tip: #3a3d43;
+
+  --good: #6bd6a1;      --good-bg: #203a2f;
+  --warn: #f0bd5c;      --warn-bg: #3d3321;
+  --bad: #ff9f95;       --bad-bg: #472b2b;
+  --info: #7ad0e6;      --info-bg: #203a43;
+  --violet: #c0adff;    --violet-bg: #363053;
+  --bad-solid: #c2433a;
+
+  --chart: #4b86f7;
+  --chart-quiet: #46608f;
+  --grid: #313338;
+
+  --scrim: rgba(0, 0, 0, 0.62);
+  --shadow-1: none;
+  --shadow-2: 0 10px 28px -12px rgba(0, 0, 0, 0.6);
+  --shadow-3: 0 24px 64px -16px rgba(0, 0, 0, 0.7);
+  color-scheme: dark;
+}
+
+/* Tablet */
+@media (max-width: 1179px) {
+  :root { --gutter: 24px; }
+}
+/* Mobile */
+@media (max-width: 767px) {
+  :root { --gutter: 16px; --control-h: 44px; --tabbar-h: 60px; }
+}

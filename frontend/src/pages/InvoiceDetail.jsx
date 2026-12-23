@@ -1,20 +1,15 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Download, ArrowLeft, Ban, DollarSign, Trash2, RotateCcw, Printer } from 'lucide-react';
+import { Download, ArrowLeft, Ban, Banknote, Trash2, RotateCcw, Printer } from 'lucide-react';
 import PageShell from '../components/PageShell';
-import Spinner from '../components/Spinner';
 import Modal from '../components/Modal';
 import ConfirmModal from '../components/ConfirmModal';
+import { Alert, Field, FormActions, Loading, PaymentBadge } from '../components/ui';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { formatMoney } from '../utils/currency';
 import { downloadBlob } from '../utils/download';
-
-const statusStyle = {
-  paid: { color: 'var(--status-delivered)', bg: 'color-mix(in srgb, var(--status-delivered) 14%, transparent)', border: 'color-mix(in srgb, var(--status-delivered) 40%, transparent)' },
-  partial: { color: 'var(--status-hold)', bg: 'var(--chip-urgent-bg)', border: 'var(--chip-urgent-border)' },
-  due: { color: 'var(--status-cancelled)', bg: 'var(--chip-overdue-bg)', border: 'var(--chip-overdue-border)' },
-};
 
 export default function InvoiceDetail() {
   const { id } = useParams();
@@ -117,126 +112,110 @@ export default function InvoiceDetail() {
   if (loading || !sale) {
     return (
       <PageShell title="Invoice">
-        <div style={{ display: 'flex', justifyContent: 'center', padding: 80 }}><Spinner size={28} /></div>
+        <Loading />
       </PageShell>
     );
   }
 
-  const st = statusStyle[sale.paymentStatus] || statusStyle.paid;
+
+  const money = (n) => formatMoney(n, symbol);
+  const formatDate = (d) => new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
   return (
     <PageShell
       title={sale.invoiceNumber}
-      subtitle={new Date(sale.createdAt).toLocaleString()}
+      subtitle={formatDate(sale.createdAt)}
       actions={
         <>
-          <Link to="/invoices" className="btn"><ArrowLeft size={15} /> Back</Link>
-          <button className="btn" onClick={printReceipt}><Printer size={15} /> Print Receipt</button>
-          <button className="btn btn-primary" onClick={downloadPdf}><Download size={15} /> Download PDF</button>
+          <Link to="/invoices" className="btn"><ArrowLeft size={17} /> Invoices</Link>
+          <button className="btn" onClick={printReceipt}><Printer size={17} /> Print receipt</button>
+          <button className="btn btn-primary" onClick={downloadPdf}><Download size={17} /> Download PDF</button>
         </>
       }
     >
-      <div className="invoice-layout">
-        <div className="card invoice-main">
+      <div className="invoice">
+        <article className="card invoice-doc">
           <div className="invoice-top">
             <div>
-              <div className="invoice-label">Billed to</div>
+              <div className="muted">Billed to</div>
               <div className="invoice-customer">{sale.customerName}</div>
-              {sale.customerPhone && <div className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>{sale.customerPhone}</div>}
+              {sale.customerPhone && <div className="muted mono">{sale.customerPhone}</div>}
             </div>
-            <div style={{ textAlign: 'right' }}>
-              <span className="badge" style={{ color: st.color, background: st.bg, border: `1px solid ${st.border}`, fontSize: 12 }}>
-                {sale.paymentStatus}{sale.status === 'cancelled' ? ' · void' : ''}{sale.status === 'refunded' ? ' · refunded' : ''}
-              </span>
-              <div style={{ color: 'var(--text-secondary)', fontSize: 12.5, marginTop: 6, textTransform: 'capitalize' }}>{sale.paymentMethod.replace('-', ' ')}</div>
-            </div>
+            <PaymentBadge sale={sale} />
           </div>
 
-          <div className="table-wrap" style={{ marginTop: 20, border: 'none' }}>
-            <table>
-              <thead>
-                <tr><th>Item</th><th style={{ textAlign: 'right' }}>Price</th><th style={{ textAlign: 'right' }}>Qty</th><th style={{ textAlign: 'right' }}>Total</th></tr>
-              </thead>
+          <div className="invoice-items table-wrap">
+            <table className="mini-table">
+              <thead><tr><th>Item</th><th className="num">Price</th><th className="num">Qty</th><th className="num">Total</th></tr></thead>
               <tbody>
                 {sale.items.map((it, i) => (
                   <tr key={i}>
-                    <td>{it.name}<div className="mono" style={{ color: 'var(--text-muted)', fontSize: 11 }}>{it.sku}</div></td>
-                    <td style={{ textAlign: 'right' }} className="mono">{formatMoney(it.price, symbol)}</td>
-                    <td style={{ textAlign: 'right' }} className="mono">
-                      {it.quantity}
-                      {it.refundedQuantity > 0 && (
-                        <div style={{ fontSize: 10.5, color: 'var(--status-hold)' }}>{it.refundedQuantity} refunded</div>
-                      )}
-                    </td>
-                    <td style={{ textAlign: 'right' }} className="mono">{formatMoney(it.total, symbol)}</td>
+                    <td><span className="strong">{it.name}</span><div className="cell-sub">{it.sku}</div></td>
+                    <td className="num">{money(it.price)}</td>
+                    <td className="num">{it.quantity}{it.refundedQuantity > 0 && <div className="small text-warn">{it.refundedQuantity} refunded</div>}</td>
+                    <td className="num strong">{money(it.total)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          <div className="invoice-summary">
-            <div className="invoice-summary-row"><span>Subtotal</span><span className="mono">{formatMoney(sale.subtotal, symbol)}</span></div>
-            {sale.discount > 0 && <div className="invoice-summary-row"><span>Discount</span><span className="mono">-{formatMoney(sale.discount, symbol)}</span></div>}
-            {sale.tax > 0 && <div className="invoice-summary-row"><span>Tax ({sale.taxRate}%)</span><span className="mono">{formatMoney(sale.tax, symbol)}</span></div>}
-            <div className="invoice-summary-row invoice-summary-total"><span>Total</span><span className="mono">{formatMoney(sale.total, symbol)}</span></div>
-            <div className="invoice-summary-row"><span>Amount paid</span><span className="mono">{formatMoney(sale.amountPaid, symbol)}</span></div>
-            {sale.refundedAmount > 0 && <div className="invoice-summary-row" style={{ color: 'var(--status-hold)' }}><span>Refunded</span><span className="mono">-{formatMoney(sale.refundedAmount, symbol)}</span></div>}
-            {sale.dueAmount > 0 && <div className="invoice-summary-row" style={{ color: 'var(--text-error)', fontWeight: 700 }}><span>Balance due</span><span className="mono">{formatMoney(sale.dueAmount, symbol)}</span></div>}
-          </div>
+          <dl className="totals">
+            <div><dt>Subtotal</dt><dd>{money(sale.subtotal)}</dd></div>
+            {sale.discount > 0 && <div><dt>Discount</dt><dd>-{money(sale.discount)}</dd></div>}
+            {sale.tax > 0 && <div><dt>Tax ({sale.taxRate}%)</dt><dd>{money(sale.tax)}</dd></div>}
+            <div className="totals-main"><dt>Total</dt><dd>{money(sale.total)}</dd></div>
+            <div><dt>Amount paid</dt><dd>{money(sale.amountPaid)}</dd></div>
+            {sale.refundedAmount > 0 && <div className="text-warn"><dt>Refunded</dt><dd>-{money(sale.refundedAmount)}</dd></div>}
+            {sale.dueAmount > 0 && <div className="text-bad strong"><dt>Balance due</dt><dd>{money(sale.dueAmount)}</dd></div>}
+          </dl>
 
-          {sale.notes && <div style={{ marginTop: 18, fontSize: 13, color: 'var(--text-secondary)' }}><strong>Notes: </strong>{sale.notes}</div>}
+          {sale.notes && <p className="invoice-block muted"><strong>Notes: </strong>{sale.notes}</p>}
 
           {sale.refunds?.length > 0 && (
-            <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--border-hairline-soft)' }}>
-              <div className="invoice-label" style={{ marginBottom: 10 }}>Refund history</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="invoice-block">
+              <h2 className="section-label">Refund history</h2>
+              <ul className="line-list">
                 {sale.refunds.map((r, i) => (
-                  <div key={i} style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                    <span>
-                      {r.items.map((it) => `${it.quantity}× ${it.name}`).join(', ')}
-                      {r.reason && <span style={{ color: 'var(--text-muted)' }}> — {r.reason}</span>}
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        {new Date(r.createdAt).toLocaleString()} · {r.refundedByName}
-                      </div>
-                    </span>
-                    <span className="mono" style={{ color: 'var(--status-hold)', fontWeight: 700, whiteSpace: 'nowrap' }}>-{formatMoney(r.amount, symbol)}</span>
-                  </div>
+                  <li key={i}>
+                    <div>
+                      {r.items.map((it) => `${it.quantity} × ${it.name}`).join(', ')}
+                      <div className="cell-sub">{r.reason ? `${r.reason}. ` : ''}{formatDate(r.createdAt)} by {r.refundedByName}</div>
+                    </div>
+                    <span className="num strong text-warn nowrap">-{money(r.amount)}</span>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
           )}
-        </div>
+        </article>
 
-        <div className="card invoice-side">
-          <div className="invoice-side-item"><span>Cashier</span><span>{sale.cashierName}</span></div>
-          <div className="invoice-side-item"><span>Items</span><span>{sale.items.length}</span></div>
-          <div className="invoice-side-item"><span>Created</span><span>{new Date(sale.createdAt).toLocaleDateString()}</span></div>
+        <aside className="card panel invoice-side">
+          <dl className="facts">
+            <div><dt>Payment method</dt><dd className="capitalize">{sale.paymentMethod.replace('-', ' ')}</dd></div>
+            <div><dt>Cashier</dt><dd>{sale.cashierName}</dd></div>
+            <div><dt>Items</dt><dd>{sale.items.length}</dd></div>
+          </dl>
 
-          {error && <div style={{ color: 'var(--text-error)', fontSize: 12.5, marginTop: 10 }}>{error}</div>}
-
-          {canManage && sale.status !== 'cancelled' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 16 }}>
-              {sale.dueAmount > 0 && (
-                <button className="btn btn-primary" onClick={() => setShowPayModal(true)}><DollarSign size={14} /> Record Payment</button>
-              )}
-              {sale.status !== 'refunded' && (
-                <button className="btn" onClick={openRefundModal}><RotateCcw size={14} /> Refund Items</button>
-              )}
-              <button className="btn btn-danger" onClick={() => setShowVoidConfirm(true)}><Ban size={14} /> Void Invoice</button>
-            </div>
-          )}
+          {!showRefundModal && !showPayModal && <Alert>{error}</Alert>}
 
           {canManage && (
-            <div style={{ marginTop: sale.status !== 'cancelled' ? 8 : 16 }}>
-              <button className="btn btn-danger" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setShowDeleteConfirm(true)}>
-                <Trash2 size={14} /> Delete Invoice
-              </button>
+            <div className="invoice-actions">
+              {sale.status !== 'cancelled' && (
+                <>
+                  {sale.dueAmount > 0 && <button className="btn btn-primary" onClick={() => setShowPayModal(true)}><Banknote size={17} /> Record payment</button>}
+                  {sale.status !== 'refunded' && <button className="btn" onClick={openRefundModal}><RotateCcw size={17} /> Refund items</button>}
+                  <button className="btn btn-danger-quiet" onClick={() => setShowVoidConfirm(true)}><Ban size={17} /> Void invoice</button>
+                </>
+              )}
+              <button className="btn btn-danger-quiet" onClick={() => setShowDeleteConfirm(true)}><Trash2 size={17} /> Delete invoice</button>
             </div>
           )}
-        </div>
+        </aside>
       </div>
 
+      {/* Rendered outside the app root so printing outputs only the receipt. */}
+      {createPortal(
       <div id="receipt-print-area">
         <div className="receipt-store-name">{store?.storeName || 'Store'}</div>
         {store?.address && <div className="receipt-line">{store.address}</div>}
@@ -250,54 +229,55 @@ export default function InvoiceDetail() {
         {sale.items.map((it, i) => (
           <div className="receipt-item" key={i}>
             <div className="receipt-item-name">{it.name} × {it.quantity}</div>
-            <div className="receipt-item-total mono">{formatMoney(it.total, symbol)}</div>
+            <div className="receipt-item-total">{formatMoney(it.total, symbol)}</div>
           </div>
         ))}
         <div className="receipt-divider" />
-        <div className="receipt-item"><span>Subtotal</span><span className="mono">{formatMoney(sale.subtotal, symbol)}</span></div>
-        {sale.discount > 0 && <div className="receipt-item"><span>Discount</span><span className="mono">-{formatMoney(sale.discount, symbol)}</span></div>}
-        {sale.tax > 0 && <div className="receipt-item"><span>Tax</span><span className="mono">{formatMoney(sale.tax, symbol)}</span></div>}
-        <div className="receipt-item receipt-total"><span>Total</span><span className="mono">{formatMoney(sale.total, symbol)}</span></div>
-        <div className="receipt-item"><span>Paid</span><span className="mono">{formatMoney(sale.amountPaid, symbol)}</span></div>
-        {sale.dueAmount > 0 && <div className="receipt-item"><span>Due</span><span className="mono">{formatMoney(sale.dueAmount, symbol)}</span></div>}
+        <div className="receipt-item"><span>Subtotal</span><span>{formatMoney(sale.subtotal, symbol)}</span></div>
+        {sale.discount > 0 && <div className="receipt-item"><span>Discount</span><span>-{formatMoney(sale.discount, symbol)}</span></div>}
+        {sale.tax > 0 && <div className="receipt-item"><span>Tax</span><span>{formatMoney(sale.tax, symbol)}</span></div>}
+        <div className="receipt-item receipt-total"><span>Total</span><span>{formatMoney(sale.total, symbol)}</span></div>
+        <div className="receipt-item"><span>Paid</span><span>{formatMoney(sale.amountPaid, symbol)}</span></div>
+        {sale.dueAmount > 0 && <div className="receipt-item"><span>Due</span><span>{formatMoney(sale.dueAmount, symbol)}</span></div>}
         <div className="receipt-divider" />
         <div className="receipt-thanks">Thank you for your purchase!</div>
-      </div>
+      </div>,
+        document.body
+      )}
 
       {showPayModal && (
-        <Modal title="Record Payment" onClose={() => setShowPayModal(false)} width={360}>
-          <form onSubmit={submitPayment} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
-              <label>Amount paid so far</label>
-              <input type="number" min="0" step="0.01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} required autoFocus />
-            </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>Total due: {formatMoney(sale.total, symbol)}</div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button type="button" className="btn" onClick={() => setShowPayModal(false)} disabled={busy}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-            </div>
+        <Modal title="Record payment" onClose={() => setShowPayModal(false)} width={400}>
+          <form onSubmit={submitPayment} className="stack">
+            <div className="summary-line"><span>Invoice total</span><b>{money(sale.total)}</b></div>
+            <Field label={`Total paid so far (${symbol})`} hint="Include earlier payments in this amount.">
+              <input type="number" inputMode="decimal" min="0" step="0.01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} required autoFocus />
+            </Field>
+            <Alert>{error}</Alert>
+            <FormActions busy={busy} onCancel={() => setShowPayModal(false)} label="Save payment" />
           </form>
         </Modal>
       )}
 
       {showRefundModal && (
-        <Modal title="Refund Items" onClose={() => setShowRefundModal(false)} width={460}>
-          <form onSubmit={submitRefund} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <Modal title="Refund items" onClose={() => setShowRefundModal(false)} width={500}>
+          <form onSubmit={submitRefund} className="stack">
+            <ul className="line-list">
               {sale.items.map((it, i) => {
                 const available = it.quantity - (it.refundedQuantity || 0);
                 if (available <= 0) return null;
                 return (
-                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{available} available to refund · {formatMoney(it.price, symbol)} each</div>
+                  <li key={i}>
+                    <div>
+                      <span className="strong">{it.name}</span>
+                      <div className="cell-sub">{available} refundable at {money(it.price)} each</div>
                     </div>
                     <input
                       type="number"
+                      inputMode="numeric"
                       min="0"
                       max={available}
-                      style={{ width: 70 }}
+                      className="qty-input"
+                      aria-label={`Quantity of ${it.name} to refund`}
                       value={refundQtys[i] || ''}
                       onChange={(e) => {
                         const v = Math.max(0, Math.min(available, Number(e.target.value) || 0));
@@ -305,19 +285,13 @@ export default function InvoiceDetail() {
                       }}
                       placeholder="0"
                     />
-                  </div>
+                  </li>
                 );
               })}
-            </div>
-            <div>
-              <label>Reason (optional)</label>
-              <input value={refundReason} onChange={(e) => setRefundReason(e.target.value)} placeholder="e.g. Damaged, customer changed mind…" />
-            </div>
-            {error && <div style={{ color: 'var(--text-error)', fontSize: 12.5 }}>{error}</div>}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button type="button" className="btn" onClick={() => setShowRefundModal(false)} disabled={busy}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Processing…' : 'Process Refund'}</button>
-            </div>
+            </ul>
+            <Field label="Reason (optional)"><input value={refundReason} onChange={(e) => setRefundReason(e.target.value)} placeholder="Damaged, changed mind…" /></Field>
+            <Alert>{error}</Alert>
+            <FormActions busy={busy} onCancel={() => setShowRefundModal(false)} label="Process refund" busyLabel="Processing…" />
           </form>
         </Modal>
       )}
@@ -326,7 +300,7 @@ export default function InvoiceDetail() {
         <ConfirmModal
           title="Void this invoice?"
           message="This restocks all sold items and marks the invoice as cancelled. This cannot be undone."
-          confirmLabel="Void Invoice"
+          confirmLabel="Void invoice"
           busy={busy}
           onConfirm={voidInvoice}
           onClose={() => setShowVoidConfirm(false)}
@@ -341,45 +315,12 @@ export default function InvoiceDetail() {
               ? `This will permanently delete "${sale.invoiceNumber}". This cannot be undone.`
               : `This will permanently delete "${sale.invoiceNumber}" and restock its items back into inventory. This cannot be undone.`
           }
-          confirmLabel="Delete Invoice"
+          confirmLabel="Delete invoice"
           busy={busy}
           onConfirm={deleteInvoice}
           onClose={() => setShowDeleteConfirm(false)}
         />
       )}
-
-      <style>{`
-        .invoice-layout { display: grid; grid-template-columns: 1fr 260px; gap: 20px; align-items: start; }
-        .invoice-main { padding: 24px; }
-        .invoice-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-        .invoice-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin-bottom: 4px; }
-        .invoice-customer { font-size: 16px; font-weight: 700; }
-        .invoice-summary { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-hairline-soft); display: flex; flex-direction: column; gap: 8px; max-width: 320px; margin-left: auto; }
-        .invoice-summary-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-secondary); }
-        .invoice-summary-total { font-size: 16px; font-weight: 700; color: var(--text-primary); padding-top: 8px; border-top: 1px solid var(--border-hairline-soft); }
-        .invoice-side { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
-        .invoice-side-item { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-secondary); }
-        .invoice-side-item span:last-child { color: var(--text-primary); font-weight: 600; }
-        @media (max-width: 900px) { .invoice-layout { grid-template-columns: 1fr; } .invoice-summary { max-width: none; } }
-
-        #receipt-print-area { display: none; }
-
-        @media print {
-          body * { visibility: hidden; }
-          #receipt-print-area, #receipt-print-area * { visibility: visible; }
-          #receipt-print-area {
-            display: block; position: absolute; top: 0; left: 0; width: 280px;
-            font-family: var(--font-mono), monospace; font-size: 11px; color: #000; padding: 10px;
-          }
-          .receipt-store-name { font-size: 14px; font-weight: 700; text-align: center; margin-bottom: 4px; }
-          .receipt-line { text-align: center; font-size: 10.5px; }
-          .receipt-divider { border-top: 1px dashed #000; margin: 8px 0; }
-          .receipt-item { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; padding: 2px 0; }
-          .receipt-item-name { flex: 1; }
-          .receipt-total { font-weight: 700; font-size: 12px; border-top: 1px dashed #000; margin-top: 4px; padding-top: 6px; }
-          .receipt-thanks { text-align: center; margin-top: 10px; font-size: 11px; }
-        }
-      `}</style>
     </PageShell>
   );
 }

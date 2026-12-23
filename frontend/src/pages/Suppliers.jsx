@@ -4,7 +4,7 @@ import PageShell from '../components/PageShell';
 import Modal from '../components/Modal';
 import ConfirmModal from '../components/ConfirmModal';
 import SearchInput from '../components/SearchInput';
-import Spinner from '../components/Spinner';
+import { Alert, Avatar, EmptyState, Field, FormActions, IconButton, Loading } from '../components/ui';
 import api from '../api/axios';
 import { useDebounce } from '../hooks/useDebounce';
 
@@ -58,44 +58,39 @@ export default function Suppliers() {
     } finally { setBusy(false); }
   };
 
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+
   return (
     <PageShell
       title="Suppliers"
       subtitle="Vendors you purchase stock from."
-      actions={<button className="btn btn-primary" onClick={openNew}><Plus size={15} /> New Supplier</button>}
+      actions={<button className="btn btn-primary" onClick={openNew}><Plus size={17} /> New supplier</button>}
     >
-      <div style={{ marginBottom: 18 }}>
-        <SearchInput value={search} onChange={setSearch} placeholder="Search by name, contact, phone…" />
-      </div>
+      <div className="toolbar"><SearchInput value={search} onChange={setSearch} placeholder="Search name, contact or phone…" /></div>
 
-      {error && !showForm && <div style={{ color: 'var(--text-error)', fontSize: 13, marginBottom: 12 }}>{error}</div>}
+      {error && !showForm && <Alert standalone>{error}</Alert>}
 
-      {loading ? (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><Spinner size={26} /></div>
+      {loading && items.length === 0 ? (
+        <Loading />
       ) : items.length === 0 ? (
-        <div className="empty-state card"><Truck size={28} style={{ opacity: 0.4, marginBottom: 10 }} /><div>No suppliers found.</div></div>
+        <EmptyState icon={Truck} title="No suppliers found">{search ? 'Try a different search.' : 'Add a supplier to start ordering stock.'}</EmptyState>
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th className="hide-mobile">Contact person</th>
-                <th className="hide-mobile">Phone</th>
-                <th className="hide-mobile">Email</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
+        <div className={`table-wrap${loading ? ' is-refreshing' : ''}`}>
+          <table className="data-table">
+            <thead><tr><th>Supplier</th><th>Contact person</th><th>Phone</th><th className="num">Actions</th></tr></thead>
             <tbody>
               {items.map((s) => (
                 <tr key={s._id}>
-                  <td style={{ fontWeight: 600 }}>{s.name}</td>
-                  <td className="hide-mobile" style={{ color: 'var(--text-secondary)' }}>{s.contactPerson || '—'}</td>
-                  <td className="hide-mobile mono" style={{ color: 'var(--text-secondary)' }}>{s.phone || '—'}</td>
-                  <td className="hide-mobile" style={{ color: 'var(--text-secondary)' }}>{s.email || '—'}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    <button className="btn btn-sm" onClick={() => openEdit(s)} style={{ marginRight: 6 }}><Pencil size={13} /></button>
-                    <button className="btn btn-sm btn-danger" onClick={() => setDeleting(s)}><Trash2 size={13} /></button>
+                  <td className="cell-main">
+                    <div className="person"><Avatar name={s.name} /><div>{s.name}{s.email && <div className="cell-sub">{s.email}</div>}</div></div>
+                  </td>
+                  <td className={`muted${s.contactPerson ? '' : ' is-empty'}`} data-label="Contact">{s.contactPerson || 'Not added'}</td>
+                  <td className={`muted nowrap${s.phone ? '' : ' is-empty'}`} data-label="Phone">{s.phone || 'Not added'}</td>
+                  <td className="cell-actions">
+                    <div className="row-actions">
+                      <IconButton label={`Edit ${s.name}`} icon={Pencil} onClick={() => openEdit(s)} />
+                      <IconButton label={`Delete ${s.name}`} icon={Trash2} className="danger" onClick={() => setDeleting(s)} />
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -105,47 +100,24 @@ export default function Suppliers() {
       )}
 
       {showForm && (
-        <Modal title={editing ? 'Edit Supplier' : 'New Supplier'} onClose={() => setShowForm(false)} width={460}>
-          <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div>
-              <label>Supplier name</label>
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus />
+        <Modal title={editing ? 'Edit supplier' : 'New supplier'} onClose={() => setShowForm(false)} width={500}>
+          <form onSubmit={submit} className="stack">
+            <Field label="Supplier name"><input value={form.name} onChange={set('name')} required autoFocus /></Field>
+            <Field label="Contact person"><input value={form.contactPerson} onChange={set('contactPerson')} /></Field>
+            <div className="grid-2">
+              <Field label="Phone"><input type="tel" value={form.phone} onChange={set('phone')} /></Field>
+              <Field label="Email"><input type="email" value={form.email} onChange={set('email')} /></Field>
             </div>
-            <div>
-              <label>Contact person</label>
-              <input value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} />
-            </div>
-            <div className="form-grid-2">
-              <div>
-                <label>Phone</label>
-                <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-              </div>
-              <div>
-                <label>Email</label>
-                <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-              </div>
-            </div>
-            <div>
-              <label>Address</label>
-              <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-            </div>
-            {error && <div style={{ color: 'var(--text-error)', fontSize: 12.5 }}>{error}</div>}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button type="button" className="btn" onClick={() => setShowForm(false)} disabled={busy}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-            </div>
+            <Field label="Address"><input value={form.address} onChange={set('address')} /></Field>
+            <Alert>{error}</Alert>
+            <FormActions busy={busy} onCancel={() => setShowForm(false)} label={editing ? 'Save changes' : 'Add supplier'} />
           </form>
         </Modal>
       )}
 
       {deleting && (
-        <ConfirmModal title="Delete supplier?" message={`This will permanently delete "${deleting.name}".`} confirmLabel="Delete" busy={busy} onConfirm={confirmDelete} onClose={() => setDeleting(null)} />
+        <ConfirmModal title="Delete supplier?" message={`This will permanently delete "${deleting.name}".`} confirmLabel="Delete supplier" busy={busy} onConfirm={confirmDelete} onClose={() => setDeleting(null)} />
       )}
-
-      <style>{`
-        .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-        @media (max-width: 480px) { .form-grid-2 { grid-template-columns: 1fr; } }
-      `}</style>
     </PageShell>
   );
 }

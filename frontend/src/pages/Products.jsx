@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Package, ChevronLeft, ChevronRight, SlidersHorizontal, FileDown, History } from 'lucide-react';
+import { Plus, Pencil, Trash2, Package, SlidersHorizontal, FileDown, History } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import Modal from '../components/Modal';
 import ConfirmModal from '../components/ConfirmModal';
 import SearchInput from '../components/SearchInput';
-import Spinner from '../components/Spinner';
+import { Alert, Badge, EmptyState, Field, FormActions, IconButton, Loading, Pagination } from '../components/ui';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { useDebounce } from '../hooks/useDebounce';
@@ -117,9 +117,9 @@ export default function Products() {
   };
 
   const stockBadge = (p) => {
-    if (p.stock <= 0) return { label: 'Out of stock', color: 'var(--status-cancelled)', bg: 'var(--chip-overdue-bg)', border: 'var(--chip-overdue-border)' };
-    if (p.stock <= p.reorderLevel) return { label: 'Low stock', color: 'var(--status-hold)', bg: 'var(--chip-urgent-bg)', border: 'var(--chip-urgent-border)' };
-    return { label: 'In stock', color: 'var(--status-delivered)', bg: 'color-mix(in srgb, var(--status-delivered) 14%, transparent)', border: 'color-mix(in srgb, var(--status-delivered) 40%, transparent)' };
+    if (p.stock <= 0) return { label: 'Out of stock', tone: 'bad' };
+    if (p.stock <= p.reorderLevel) return { label: 'Low stock', tone: 'warn' };
+    return { label: 'In stock', tone: 'good' };
   };
 
   const openAdjust = (p) => {
@@ -167,52 +167,50 @@ export default function Products() {
     );
   };
 
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+
   return (
     <PageShell
       title="Products"
       subtitle="Manage your product catalog and stock levels."
       actions={
         <>
-          <Link to="/products/stock-history" className="btn"><History size={15} /> Stock History</Link>
-          <button className="btn" onClick={exportCsv}><FileDown size={15} /> Export CSV</button>
-          {canManage && <button className="btn btn-primary" onClick={openNew}><Plus size={15} /> New Product</button>}
+          {canManage && <Link to="/products/stock-history" className="btn"><History size={17} /> Stock history</Link>}
+          <button className="btn" onClick={exportCsv}><FileDown size={17} /> Export CSV</button>
+          {canManage && <button className="btn btn-primary" onClick={openNew}><Plus size={17} /> New product</button>}
         </>
       }
     >
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 18, alignItems: 'center' }}>
-        <SearchInput value={search} onChange={setSearch} placeholder="Search by name, SKU, barcode…" />
-        <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} style={{ width: 'auto', minWidth: 160 }}>
+      <div className="toolbar">
+        <SearchInput value={search} onChange={setSearch} placeholder="Search name, SKU or barcode…" />
+        <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} aria-label="Category">
           <option value="">All categories</option>
           {categories.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
         </select>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0, textTransform: 'none', fontSize: 13, color: 'var(--text-secondary)', cursor: 'pointer' }}>
-          <input type="checkbox" checked={lowStockOnly} onChange={(e) => setLowStockOnly(e.target.checked)} style={{ width: 'auto' }} />
+        <label className="check">
+          <input type="checkbox" checked={lowStockOnly} onChange={(e) => setLowStockOnly(e.target.checked)} />
           Low stock only
         </label>
       </div>
 
-      {error && !showForm && <div style={{ color: 'var(--text-error)', fontSize: 13, marginBottom: 12 }}>{error}</div>}
+      {error && !showForm && <Alert standalone>{error}</Alert>}
 
-      {loading ? (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><Spinner size={26} /></div>
+      {loading && items.length === 0 ? (
+        <Loading />
       ) : items.length === 0 ? (
-        <div className="empty-state card">
-          <Package size={28} style={{ opacity: 0.4, marginBottom: 10 }} />
-          <div>No products found.</div>
-        </div>
+        <EmptyState icon={Package} title="No products found">Try a different search or clear the filters.</EmptyState>
       ) : (
         <>
-          <div className="table-wrap">
-            <table>
+          <div className={`table-wrap${loading ? ' is-refreshing' : ''}`}>
+            <table className="data-table">
               <thead>
                 <tr>
                   <th>Product</th>
-                  <th>SKU</th>
-                  <th className="hide-mobile">Category</th>
-                  <th style={{ textAlign: 'right' }}>Price</th>
-                  <th style={{ textAlign: 'right' }}>Stock</th>
+                  <th>Category</th>
+                  <th className="num">Price</th>
+                  <th className="num">In stock</th>
                   <th>Status</th>
-                  {canManage && <th style={{ textAlign: 'right' }}>Actions</th>}
+                  {canManage && <th className="num">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -220,17 +218,18 @@ export default function Products() {
                   const badge = stockBadge(p);
                   return (
                     <tr key={p._id}>
-                      <td style={{ fontWeight: 600 }}>{p.name}</td>
-                      <td className="mono" style={{ color: 'var(--text-secondary)' }}>{p.sku}</td>
-                      <td className="hide-mobile" style={{ color: 'var(--text-secondary)' }}>{p.category?.name || '—'}</td>
-                      <td style={{ textAlign: 'right' }} className="mono">{formatMoney(p.sellPrice, symbol)}</td>
-                      <td style={{ textAlign: 'right' }} className="mono">{p.stock} {p.unit}</td>
-                      <td><span className="badge" style={{ color: badge.color, background: badge.bg, border: `1px solid ${badge.border}` }}>{badge.label}</span></td>
+                      <td className="cell-main">{p.name}<div className="cell-sub">{p.sku}</div></td>
+                      <td className="muted" data-label="Category">{p.category?.name || 'Uncategorized'}</td>
+                      <td className="num strong" data-label="Price">{formatMoney(p.sellPrice, symbol)}</td>
+                      <td className="num nowrap" data-label="In stock"><span><b>{p.stock}</b> <span className="subtle">{p.unit}</span></span></td>
+                      <td className="cell-status"><Badge tone={badge.tone}>{badge.label}</Badge></td>
                       {canManage && (
-                        <td style={{ textAlign: 'right' }}>
-                          <button className="btn btn-sm" onClick={() => openAdjust(p)} title="Adjust stock" style={{ marginRight: 6 }}><SlidersHorizontal size={13} /></button>
-                          <button className="btn btn-sm" onClick={() => openEdit(p)} style={{ marginRight: 6 }}><Pencil size={13} /></button>
-                          <button className="btn btn-sm btn-danger" onClick={() => setDeleting(p)}><Trash2 size={13} /></button>
+                        <td className="cell-actions">
+                          <div className="row-actions">
+                            <IconButton label={`Adjust stock of ${p.name}`} icon={SlidersHorizontal} onClick={() => openAdjust(p)} />
+                            <IconButton label={`Edit ${p.name}`} icon={Pencil} onClick={() => openEdit(p)} />
+                            <IconButton label={`Delete ${p.name}`} icon={Trash2} className="danger" onClick={() => setDeleting(p)} />
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -239,103 +238,52 @@ export default function Products() {
               </tbody>
             </table>
           </div>
-
-          {pages > 1 && (
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, alignItems: 'center', marginTop: 18 }}>
-              <button className="btn btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}><ChevronLeft size={14} /></button>
-              <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Page {page} of {pages}</span>
-              <button className="btn btn-sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}><ChevronRight size={14} /></button>
-            </div>
-          )}
+          <Pagination page={page} pages={pages} onChange={setPage} />
         </>
       )}
 
       {showForm && (
-        <Modal title={editing ? 'Edit Product' : 'New Product'} onClose={() => setShowForm(false)} width={560}>
-          <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div className="form-grid-2">
-              <div>
-                <label>Product name</label>
-                <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus />
-              </div>
-              <div>
-                <label>SKU</label>
-                <input value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} required />
-              </div>
+        <Modal title={editing ? 'Edit product' : 'New product'} onClose={() => setShowForm(false)} width={620}>
+          <form onSubmit={submit} className="stack">
+            <Field label="Product name"><input value={form.name} onChange={set('name')} required autoFocus /></Field>
+            <div className="grid-2 keep-2">
+              <Field label="SKU"><input value={form.sku} onChange={set('sku')} required /></Field>
+              <Field label="Barcode"><input value={form.barcode} onChange={set('barcode')} /></Field>
             </div>
-            <div className="form-grid-2">
-              <div>
-                <label>Category</label>
-                <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+            <div className="grid-2 keep-2">
+              <Field label="Category">
+                <select value={form.category} onChange={set('category')}>
                   <option value="">Uncategorized</option>
                   {categories.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
                 </select>
-              </div>
-              <div>
-                <label>Unit</label>
-                <input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} placeholder="pcs, kg, box…" />
-              </div>
+              </Field>
+              <Field label="Unit"><input value={form.unit} onChange={set('unit')} placeholder="pcs, kg, box…" /></Field>
             </div>
-            <div className="form-grid-3">
-              <div>
-                <label>Cost price</label>
-                <input type="number" step="0.01" min="0" value={form.costPrice} onChange={(e) => setForm({ ...form, costPrice: e.target.value })} required />
-              </div>
-              <div>
-                <label>Sell price</label>
-                <input type="number" step="0.01" min="0" value={form.sellPrice} onChange={(e) => setForm({ ...form, sellPrice: e.target.value })} required />
-              </div>
-              <div>
-                <label>Barcode</label>
-                <input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} />
-              </div>
+            <div className="grid-2 keep-2">
+              <Field label={`Cost price (${symbol})`}><input type="number" inputMode="decimal" step="0.01" min="0" value={form.costPrice} onChange={set('costPrice')} required /></Field>
+              <Field label={`Sell price (${symbol})`}><input type="number" inputMode="decimal" step="0.01" min="0" value={form.sellPrice} onChange={set('sellPrice')} required /></Field>
             </div>
-            <div className="form-grid-2">
-              <div>
-                <label>Stock quantity</label>
-                <input type="number" min="0" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} required />
-              </div>
-              <div>
-                <label>Reorder level</label>
-                <input type="number" min="0" value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} />
-              </div>
+            <div className="grid-2 keep-2">
+              <Field label="Stock quantity"><input type="number" inputMode="numeric" min="0" value={form.stock} onChange={set('stock')} required /></Field>
+              <Field label="Reorder level"><input type="number" inputMode="numeric" min="0" value={form.reorderLevel} onChange={set('reorderLevel')} /></Field>
             </div>
-            <div>
-              <label>Description</label>
-              <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            </div>
-            {error && <div style={{ color: 'var(--text-error)', fontSize: 12.5 }}>{error}</div>}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button type="button" className="btn" onClick={() => setShowForm(false)} disabled={busy}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-            </div>
+            <Field label="Description"><textarea rows={2} value={form.description} onChange={set('description')} /></Field>
+            <Alert>{error}</Alert>
+            <FormActions busy={busy} onCancel={() => setShowForm(false)} label={editing ? 'Save changes' : 'Add product'} />
           </form>
-          <style>{`
-            .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-            .form-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
-            @media (max-width: 480px) { .form-grid-2, .form-grid-3 { grid-template-columns: 1fr; } }
-          `}</style>
         </Modal>
       )}
 
       {adjusting && (
-        <Modal title={`Adjust Stock — ${adjusting.name}`} onClose={() => setAdjusting(null)} width={380}>
-          <form onSubmit={submitAdjust} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>Current stock: <strong style={{ color: 'var(--text-primary)' }}>{adjusting.stock} {adjusting.unit}</strong></div>
-            <div>
-              <label>Quantity change</label>
-              <input type="number" value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} placeholder="e.g. 10 or -5" required autoFocus />
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Positive to add stock, negative to remove (damage, loss, recount…).</div>
-            </div>
-            <div>
-              <label>Reason</label>
-              <input value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} placeholder="e.g. Damaged in storage, stock recount…" />
-            </div>
-            {adjustError && <div style={{ color: 'var(--text-error)', fontSize: 12.5 }}>{adjustError}</div>}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button type="button" className="btn" onClick={() => setAdjusting(null)} disabled={busy}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Adjustment'}</button>
-            </div>
+        <Modal title="Adjust stock" onClose={() => setAdjusting(null)} width={420}>
+          <form onSubmit={submitAdjust} className="stack">
+            <div className="summary-line"><span className="strong">{adjusting.name}</span><span><b>{adjusting.stock}</b> {adjusting.unit} now</span></div>
+            <Field label="Quantity change" hint="Use a positive number to add stock, or a negative one to remove it.">
+              <input type="number" value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} placeholder="10 or -5" required autoFocus />
+            </Field>
+            <Field label="Reason"><input value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} placeholder="Damaged, recount…" /></Field>
+            <Alert>{adjustError}</Alert>
+            <FormActions busy={busy} onCancel={() => setAdjusting(null)} label="Save adjustment" />
           </form>
         </Modal>
       )}
@@ -344,7 +292,7 @@ export default function Products() {
         <ConfirmModal
           title="Delete product?"
           message={`This will permanently delete "${deleting.name}".`}
-          confirmLabel="Delete"
+          confirmLabel="Delete product"
           busy={busy}
           onConfirm={confirmDelete}
           onClose={() => setDeleting(null)}
