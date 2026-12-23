@@ -1,23 +1,28 @@
-import { useEffect } from 'react';
+import { lazy, useEffect } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import Products from './pages/Products';
-import StockHistory from './pages/StockHistory';
-import Categories from './pages/Categories';
-import Customers from './pages/Customers';
-import Suppliers from './pages/Suppliers';
-import Purchases from './pages/Purchases';
-import POS from './pages/POS';
-import Invoices from './pages/Invoices';
-import InvoiceDetail from './pages/InvoiceDetail';
-import Reports from './pages/Reports';
-import ActivityLog from './pages/ActivityLog';
-import Users from './pages/Users';
-import Settings from './pages/Settings';
 import ProtectedRoute from './components/ProtectedRoute';
 import AppLayout from './components/AppLayout';
+
+// Each screen loads when it is first opened, which keeps the first load small.
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Products = lazy(() => import('./pages/Products'));
+const StockHistory = lazy(() => import('./pages/StockHistory'));
+const Categories = lazy(() => import('./pages/Categories'));
+const Customers = lazy(() => import('./pages/Customers'));
+const Suppliers = lazy(() => import('./pages/Suppliers'));
+const Purchases = lazy(() => import('./pages/Purchases'));
+const POS = lazy(() => import('./pages/POS'));
+const Invoices = lazy(() => import('./pages/Invoices'));
+const InvoiceDetail = lazy(() => import('./pages/InvoiceDetail'));
+const Reports = lazy(() => import('./pages/Reports'));
+const ActivityLog = lazy(() => import('./pages/ActivityLog'));
+const Users = lazy(() => import('./pages/Users'));
+const Settings = lazy(() => import('./pages/Settings'));
+const CustomerDetail = lazy(() => import('./pages/CustomerDetail'));
+const Register = lazy(() => import('./pages/Register'));
+const Expenses = lazy(() => import('./pages/Expenses'));
 
 const MANAGERS = ['admin', 'manager'];
 const ADMINS = ['admin'];
@@ -47,6 +52,9 @@ export default function App() {
         <Route path="/products/stock-history" element={<ProtectedRoute allowedRoles={MANAGERS}><StockHistory /></ProtectedRoute>} />
         <Route path="/categories" element={<Categories />} />
         <Route path="/customers" element={<Customers />} />
+        <Route path="/customers/:id" element={<CustomerDetail />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/expenses" element={<ProtectedRoute allowedRoles={MANAGERS}><Expenses /></ProtectedRoute>} />
         <Route path="/suppliers" element={<ProtectedRoute allowedRoles={MANAGERS}><Suppliers /></ProtectedRoute>} />
         <Route path="/purchases" element={<ProtectedRoute allowedRoles={MANAGERS}><Purchases /></ProtectedRoute>} />
         <Route path="/invoices" element={<Invoices />} />

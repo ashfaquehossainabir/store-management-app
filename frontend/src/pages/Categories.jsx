@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, Pencil, Trash2, Tags } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import Modal from '../components/Modal';
@@ -7,9 +8,14 @@ import SearchInput from '../components/SearchInput';
 import { Alert, EmptyState, Field, FormActions, IconButton, Loading } from '../components/ui';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../hooks/useSettings';
+import { toneOf } from '../utils/tone';
+
+const COLORS = [['good', 'Green'], ['info', 'Teal'], ['warn', 'Amber'], ['violet', 'Violet'], ['bad', 'Red']];
 
 export default function Categories() {
   const { user } = useAuth();
+  const { money } = useSettings();
   const canManage = user?.role === 'admin' || user?.role === 'manager';
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -19,7 +25,7 @@ export default function Categories() {
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [form, setForm] = useState({ name: '', description: '' });
+  const [form, setForm] = useState({ name: '', description: '', color: 'good' });
 
   const load = () => {
     setLoading(true);
@@ -32,14 +38,14 @@ export default function Categories() {
 
   const openNew = () => {
     setEditing(null);
-    setForm({ name: '', description: '' });
+    setForm({ name: '', description: '', color: 'good' });
     setError('');
     setShowForm(true);
   };
 
   const openEdit = (c) => {
     setEditing(c);
-    setForm({ name: c.name, description: c.description || '' });
+    setForm({ name: c.name, description: c.description || '', color: toneOf(c) });
     setError('');
     setShowForm(true);
   };
@@ -95,9 +101,11 @@ export default function Categories() {
         <ul className={`tile-grid${loading ? ' is-refreshing' : ''}`}>
           {filtered.map((c) => (
             <li className="card tile" key={c._id}>
+              <span className={`thumb ${toneOf(c)}`} aria-hidden="true"><Tags size={19} /></span>
               <div className="tile-body">
-                <h2>{c.name}</h2>
+                <h2><Link to={`/products?category=${c._id}`} className="name-link">{c.name}</Link></h2>
                 <p className="muted">{c.description || 'No description'}</p>
+                <p className="tile-meta"><b>{c.products}</b> product{c.products === 1 ? '' : 's'}, <b className="mono">{money(c.value)}</b> in stock</p>
               </div>
               {canManage && (
                 <div className="row-actions">
@@ -115,6 +123,12 @@ export default function Categories() {
           <form onSubmit={submit} className="stack">
             <Field label="Name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus /></Field>
             <Field label="Description"><textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
+            <fieldset className="swatches">
+              <legend className="field-label">Colour at the till</legend>
+              {COLORS.map(([value, label]) => (
+                <label key={value} title={label}><input type="radio" name="color" aria-label={label} checked={form.color === value} onChange={() => setForm({ ...form, color: value })} /><i className={`swatch ${value}`} /></label>
+              ))}
+            </fieldset>
             <Alert>{error}</Alert>
             <FormActions busy={busy} onCancel={() => setShowForm(false)} label={editing ? 'Save changes' : 'Add category'} />
           </form>

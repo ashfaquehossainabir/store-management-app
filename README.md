@@ -12,8 +12,8 @@ for any kind of shop — grocery, general store, boutique, electronics, pharmacy
 
 | Screen | Navigation | Lists | Point of Sale |
 |---|---|---|---|
-| 1180px and up | Full sidebar, collapsible | Tables | Cart beside products |
-| 768 to 1179px | Icon rail, menu button opens labels | Tables, or two-column cards in portrait | Cart beside products from 1000px, slide-over below |
+| 1180px and up | Top bar and full sidebar, collapsible | Tables | Cart beside products |
+| 768 to 1179px | Top bar and icon rail, menu button opens labels | Tables, or two-column cards in portrait | Cart beside products from 1000px, slide-over below |
 | Under 768px | Bottom tab bar and drawer | Cards | Full-screen cart |
 
 ## Stack
@@ -21,22 +21,29 @@ for any kind of shop — grocery, general store, boutique, electronics, pharmacy
 - **Backend:** Node.js + Express, MongoDB + Mongoose, JWT auth, PDFKit (PDF invoices)
 
 ## Features
-- Email/password auth with roles: **admin**, **manager**, **cashier**
-- Dashboard: today/month revenue, low-stock alerts, weekly sales chart, top products, recent sales
-- **Point of Sale (POS):** searchable product grid, cart, discounts, tax, multiple payment
-  methods, partial payments / store credit, instant invoice generation
-- **Products & Categories:** full CRUD, SKU/barcode, stock, reorder levels, low-stock filter
-- **Customers & Suppliers:** CRUD with purchase history totals
-- **Purchase Orders:** create POs to suppliers, receive stock (auto-updates inventory)
-- **Invoices:** searchable list, detail view, record additional payments, void/refund,
-  and **download a PDF invoice** for a hard copy
-- **Account settings:** click your avatar to change your name, email or password, delete your
-  account, or sign out (the main admin account can't be deleted)
-- **Team & Access:** admin-only user management
-- **Store Settings:** store profile, currency, tax rate, invoice number prefix
-- Fully responsive: desktop, laptop, tablet, and mobile (sidebar, icon rail or bottom tab bar)
-- Sun and moon switch for light and dark mode, plus an Auto option (follows the device) under
-  Account settings, Appearance; remembered on each device
+**Selling**
+- **Point of Sale:** photo product grid, barcode scanning, cart that survives a refresh, discounts, tax, quick cash
+  buttons with change to give, sales on credit, notes, held sales, receipt printing.
+  Shortcuts: `F2` search, `F4` hold, `F9` charge
+- **Cash Register:** open with a starting float, cash in and out, close with a count that shows short or over.
+  Cash sales, refunds and payments are added to the open register automatically
+- **Invoices:** search, date and payment filters, record payments, refund, void, PDF download
+
+**Stock**
+- **Products:** list or photo grid, photos, expiry dates, barcode label printing, CSV import and export
+- **Categories** with colours, **Purchase Orders** with one-click reorder, **Stock History** of every manual change
+
+**People and money**
+- **Customers:** a page for each customer with balance, purchases, favourites and payments, and an "Owes money" filter
+- **Expenses:** by category, optionally paid from the register, deducted from profit
+- **Reports:** profit statement, comparison with the period before, payment methods, stock value, slow products
+
+**Everywhere**
+- Search products, customers, invoices and screens with `Ctrl K`
+- Alerts for low, out of stock and expiring products, old unpaid invoices and waiting orders
+- Dashboard with today by hour, a daily sales goal, trends and best sellers
+- Roles (**admin**, **manager**, **cashier**), activity log, one-file data backup (Store Settings)
+- Light, dark and automatic theme; "today" follows the store's own time zone
 
 ## Project structure
 ```
@@ -75,6 +82,9 @@ cd backend  && npm start         # or deploy with pm2 / a process manager
 ```
 
 ## Notes
+- MongoDB must run as a replica set (Atlas always does), because sales use transactions. For a local server, start
+  `mongod --replSet rs0` and run `rs.initiate()` once in `mongosh`.
+- Existing databases work as they are: new fields are optional and nothing needs migrating.
 - Stock is decremented transactionally when a sale is completed, and restored if an
   invoice is voided.
 - Purchase orders add stock to inventory only once marked "received".

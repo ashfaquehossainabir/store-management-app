@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Menu } from 'lucide-react';
-import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../hooks/useSettings';
 import { MOBILE, TABLET, useMediaQuery } from '../hooks/useMediaQuery';
 import AccountModal from './AccountModal';
-import Brand from './Brand';
+import CommandSearch from './CommandSearch';
 import Sidebar from './Sidebar';
-import ThemeToggle from './ThemeToggle';
-import { Avatar } from './ui';
+import Toaster from './Toaster';
+import Topbar from './Topbar';
+import { Loading } from './ui';
 import { MOBILE_TABS } from './navigation';
 
 const COLLAPSE_KEY = 'sf-sidebar-collapsed';
@@ -29,13 +30,18 @@ export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [storeName, setStoreName] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const storeName = useSettings().settings.storeName || '';
 
   useEffect(() => {
-    api.get('/settings').then((res) => setStoreName(res.data.storeName || '')).catch(() => {});
-    const onSaved = (e) => setStoreName(e.detail.storeName || '');
-    window.addEventListener('sf-settings-saved', onSaved);
-    return () => window.removeEventListener('sf-settings-saved', onSaved);
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, []);
 
   useEffect(() => {
@@ -86,23 +92,18 @@ export default function AppLayout() {
         />
       )}
 
-      {isMobile && (
-        <div className="topbar">
-          <Brand storeName={storeName} />
-          <ThemeToggle />
-          <button type="button" className="topbar-account" onClick={openAccount} aria-haspopup="dialog" aria-label="Account settings"><Avatar name={user?.name} /></button>
-        </div>
-      )}
-
-      <div className="app-content"><Outlet /></div>
+      <div className="app-content">
+        <Topbar {...shared} mobile={isMobile} onSearch={() => setSearchOpen(true)} />
+        <Suspense fallback={<Loading />}><Outlet /></Suspense>
+      </div>
 
       {isMobile && (
         <nav className="tabbar" aria-label="Quick navigation">
-          {MOBILE_TABS.map(({ to, end, label, Icon }) => (
-            <NavLink key={to} to={to} end={end} className="tab"><Icon size={21} strokeWidth={1.8} />{label}</NavLink>
+          {MOBILE_TABS.map(({ to, end, label, Icon, main }) => (
+            <NavLink key={to} to={to} end={end} className={({ isActive }) => `tab${main ? ' tab-main' : ''}${isActive ? ' active' : ''}`}><span className="tab-icon"><Icon size={21} strokeWidth={1.8} /></span>{label}</NavLink>
           ))}
           <button type="button" className="tab" onClick={() => setDrawerOpen(true)} aria-haspopup="true" aria-expanded={drawerOpen}>
-            <Menu size={21} strokeWidth={1.8} />More
+            <span className="tab-icon"><Menu size={21} strokeWidth={1.8} /></span>More
           </button>
         </nav>
       )}
@@ -113,6 +114,8 @@ export default function AppLayout() {
         </div>
       )}
 
+      {searchOpen && <CommandSearch onClose={() => setSearchOpen(false)} />}
+      <Toaster />
       {accountOpen && <AccountModal onClose={() => setAccountOpen(false)} />}
     </div>
   );

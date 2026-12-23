@@ -5,6 +5,7 @@ const Product = require('../models/Product');
 const Supplier = require('../models/Supplier');
 const Counter = require('../models/Counter');
 const StoreSettings = require('../models/StoreSettings');
+const escapeRegex = require('../utils/escapeRegex');
 const logActivity = require('../utils/logActivity');
 const { protect, authorize } = require('../middleware/auth');
 const {
@@ -31,7 +32,10 @@ router.get('/', async (req, res) => {
   const { status, search, page = 1, limit = 20 } = req.query;
   const query = {};
   if (status) query.status = status;
-  if (search) query.$or = [{ poNumber: new RegExp(search, 'i') }, { supplierName: new RegExp(search, 'i') }];
+  if (search) {
+    const re = new RegExp(escapeRegex(search), 'i');
+    query.$or = [{ poNumber: re }, { supplierName: re }];
+  }
 
   if (req.query.export === 'true') {
     const items = await Purchase.find(query).sort({ createdAt: -1 }).limit(5000);

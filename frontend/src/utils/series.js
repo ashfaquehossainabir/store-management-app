@@ -1,22 +1,37 @@
-// The API returns one row per UTC day and only for days that had sales.
+// The API returns one row per day in the store's time zone, and only for days that had sales.
 // These helpers fill the gaps so charts show a true, evenly spaced timeline.
 const DAY = 86400000;
 const toKey = (ms) => new Date(ms).toISOString().slice(0, 10);
 const fmt = (ms, options) => new Date(ms).toLocaleDateString(undefined, { timeZone: 'UTC', ...options });
 const salesNote = (n) => (n === undefined ? '' : `${n} sale${n === 1 ? '' : 's'}`);
 
-export function lastSevenDays(rows) {
+/** The last `count` days ending on `today` (YYYY-MM-DD). */
+export function lastDays(rows, today, count) {
   const byDay = new Map(rows.map((r) => [r._id, r]));
-  const today = Date.parse(toKey(Date.now()));
-  return Array.from({ length: 7 }, (_, i) => {
-    const ms = today - (6 - i) * DAY;
+  const end = Date.parse(today);
+  return Array.from({ length: count }, (_, i) => {
+    const ms = end - (count - 1 - i) * DAY;
     const key = toKey(ms);
     return {
       key,
-      label: fmt(ms, { weekday: 'short' }),
+      label: fmt(ms, count <= 7 ? { weekday: 'short' } : { day: 'numeric', month: 'short' }),
       title: fmt(ms, { weekday: 'short', day: 'numeric', month: 'short' }),
       value: byDay.get(key)?.revenue || 0,
+      note: salesNote(byDay.get(key)?.salesCount),
     };
+  });
+}
+
+/** Today hour by hour, from opening (8:00, or the first sale) to 20:00 or later if it is later. */
+export function todayByHour(rows) {
+  const byHour = new Map(rows.map((r) => [r._id, r]));
+  const hours = rows.map((r) => r._id);
+  const first = Math.min(8, ...hours);
+  const last = Math.max(20, new Date().getHours(), ...hours);
+  const name = (h) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
+  return Array.from({ length: last - first + 1 }, (_, i) => {
+    const h = first + i;
+    return { key: h, label: name(h), title: name(h), value: byHour.get(h)?.revenue || 0, note: salesNote(byHour.get(h)?.salesCount) };
   });
 }
 

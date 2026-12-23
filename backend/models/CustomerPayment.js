@@ -13,6 +13,7 @@ const customerPaymentSchema = new mongoose.Schema(
   {
     customer: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
     amount: { type: Number, required: true, min: 0 },
+    method: { type: String, enum: ['cash', 'card', 'mobile-banking', 'bank-transfer'], default: 'cash' },
     note: { type: String, default: '' },
     appliedTo: { type: [appliedToSchema], default: [] },
     recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

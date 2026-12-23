@@ -54,7 +54,7 @@ export default function Purchases() {
 
   useEffect(() => {
     api.get('/suppliers').then((res) => setSuppliers(res.data));
-    api.get('/products', { params: { limit: 100 } }).then((res) => setProducts(res.data.items));
+    api.get('/products', { params: { export: 'true', sort: 'name' } }).then((res) => setProducts(res.data.items));
     api.get('/settings').then((res) => setSymbol(res.data.currencySymbol || '$'));
   }, []);
 

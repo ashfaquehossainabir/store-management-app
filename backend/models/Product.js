@@ -13,6 +13,7 @@ const productSchema = new mongoose.Schema(
     reorderLevel: { type: Number, min: 0, default: 5 },
     image: { type: String, default: '' },
     description: { type: String, default: '' },
+    expiryDate: { type: Date, default: null },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }

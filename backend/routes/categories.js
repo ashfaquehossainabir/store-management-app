@@ -7,15 +7,22 @@ const router = express.Router();
 router.use(protect);
 
 router.get('/', async (req, res) => {
-  const categories = await Category.find().sort({ name: 1 });
-  res.json(categories);
+  const [categories, counts] = await Promise.all([
+    Category.find().sort({ name: 1 }).lean(),
+    Product.aggregate([
+      { $group: { _id: '$category', products: { $sum: 1 }, value: { $sum: { $multiply: ['$stock', '$sellPrice'] } } } },
+    ]),
+  ]);
+  const byId = new Map(counts.map((c) => [String(c._id), c]));
+  res.json(categories.map((c) => ({ ...c, products: byId.get(String(c._id))?.products || 0, value: byId.get(String(c._id))?.value || 0 })));
 });
 
 router.post('/', authorize('admin', 'manager'), async (req, res) => {
   try {
-    const { name, description } = req.body;
+    const { name, description, color } = req.body;
     if (!name) return res.status(400).json({ message: 'Name is required' });
-    const category = await Category.create({ name: name.trim(), description });
+    const category = await Category.create({ name: name.trim(), description, color });
+    if (!category.color) await Category.fillColors();
     res.status(201).json(category);
   } catch (err) {
     if (err.code === 11000) return res.status(400).json({ message: 'Category already exists' });

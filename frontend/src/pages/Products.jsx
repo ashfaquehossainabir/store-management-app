@@ -1,302 +1,273 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Package, SlidersHorizontal, FileDown, History } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Barcode, Ellipsis, FileDown, FileUp, History, LayoutGrid, List, Package, Pencil, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import Modal from '../components/Modal';
 import ConfirmModal from '../components/ConfirmModal';
+import ImportModal from '../components/ImportModal';
+import LabelsModal from '../components/LabelsModal';
+import Menu from '../components/Menu';
+import ProductForm from '../components/ProductForm';
 import SearchInput from '../components/SearchInput';
+import Thumb from '../components/Thumb';
+import { toast } from '../components/Toaster';
 import { Alert, Badge, EmptyState, Field, FormActions, IconButton, Loading, Pagination } from '../components/ui';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { useDebounce } from '../hooks/useDebounce';
-import { formatMoney } from '../utils/currency';
+import { useSettings } from '../hooks/useSettings';
 import { exportToCSV } from '../utils/csv';
+import { formatDate } from '../utils/date';
 
-const emptyForm = { name: '', sku: '', barcode: '', category: '', unit: 'pcs', costPrice: '', sellPrice: '', stock: '', reorderLevel: 5, description: '' };
+const DAY = 86400000;
+const VIEW_KEY = 'sf-products-view';
+const STATUSES = [['', 'All'], ['low', 'Low'], ['out', 'Out of stock'], ['expiring', 'Expiring']];
+const SORTS = [['newest', 'Newest first'], ['name', 'Name, A to Z'], ['stock-low', 'Lowest stock'], ['price-high', 'Highest price'], ['price-low', 'Lowest price']];
+
+function stockBadge(p) {
+  if (p.stock <= 0) return ['Out of stock', 'bad'];
+  if (p.stock <= p.reorderLevel) return ['Low stock', 'warn'];
+  return ['In stock', 'good'];
+}
+
+function Expiry({ date, alertDays }) {
+  if (!date) return null;
+  const left = new Date(date) - Date.now();
+  const tone = left < 0 ? 'text-bad' : left < alertDays * DAY ? 'text-warn' : 'subtle';
+  return <div className={`small ${tone}`}>{left < 0 ? 'Expired' : 'Expires'} {formatDate(date)}</div>;
+}
 
 export default function Products() {
   const { user } = useAuth();
+  const { money, settings } = useSettings();
   const canManage = user?.role === 'admin' || user?.role === 'manager';
+  const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(searchParams.get('search') || '');
   const debouncedSearch = useDebounce(search);
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [category, setCategory] = useState(searchParams.get('category') || '');
+  const [status, setStatus] = useState(searchParams.get('status') || '');
+  const [sort, setSort] = useState('newest');
+  const [view, setView] = useState(() => localStorage.getItem(VIEW_KEY) || 'list');
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
-  const [symbol, setSymbol] = useState('$');
 
-  const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState(emptyForm);
+  const [editing, setEditing] = useState(null); // null, 'new' or a product
+  const [labels, setLabels] = useState(null);
+  const [importing, setImporting] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [adjusting, setAdjusting] = useState(null);
+  const [adjust, setAdjust] = useState({ qty: '', reason: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [adjusting, setAdjusting] = useState(null);
-  const [adjustQty, setAdjustQty] = useState('');
-  const [adjustReason, setAdjustReason] = useState('');
-  const [adjustError, setAdjustError] = useState('');
 
+  const loadCategories = () => api.get('/categories').then((res) => setCategories(res.data)).catch(() => {});
+  useEffect(() => { loadCategories(); }, []);
+
+  // Links from alerts, search and "Add new" land here with their filter in the address.
   useEffect(() => {
-    api.get('/categories').then((res) => setCategories(res.data));
-    api.get('/settings').then((res) => setSymbol(res.data.currencySymbol || '$'));
-  }, []);
+    if (![...searchParams.keys()].length) return;
+    setSearch(searchParams.get('search') || '');
+    setCategory(searchParams.get('category') || '');
+    setStatus(searchParams.get('status') || '');
+    if (searchParams.get('new') === '1' && canManage) setEditing('new');
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams, canManage]);
 
+  const filters = { search: debouncedSearch, category, status: status || undefined, sort };
   const load = () => {
     setLoading(true);
     api
-      .get('/products', { params: { search: debouncedSearch, category: categoryFilter, lowStock: lowStockOnly || undefined, page, limit: 12 } })
+      .get('/products', { params: { ...filters, page, limit: 12 } })
       .then((res) => {
         setItems(res.data.items);
+        setTotal(res.data.total);
         setPages(res.data.pages || 1);
+        setError('');
       })
+      .catch(() => setError('Could not load products'))
       .finally(() => setLoading(false));
   };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(load, [debouncedSearch, category, status, sort, page]);
+  useEffect(() => setPage(1), [debouncedSearch, category, status, sort]);
 
-  useEffect(load, [debouncedSearch, categoryFilter, lowStockOnly, page]);
-  useEffect(() => setPage(1), [debouncedSearch, categoryFilter, lowStockOnly]);
-
-  const openNew = () => {
-    setEditing(null);
-    setForm(emptyForm);
-    setError('');
-    setShowForm(true);
-  };
-
-  const openEdit = (p) => {
-    setEditing(p);
-    setForm({
-      name: p.name, sku: p.sku, barcode: p.barcode || '', category: p.category?._id || '',
-      unit: p.unit, costPrice: p.costPrice, sellPrice: p.sellPrice, stock: p.stock, reorderLevel: p.reorderLevel, description: p.description || '',
-    });
-    setError('');
-    setShowForm(true);
-  };
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      const payload = {
-        ...form,
-        category: form.category || null,
-        costPrice: Number(form.costPrice) || 0,
-        sellPrice: Number(form.sellPrice) || 0,
-        stock: Number(form.stock) || 0,
-        reorderLevel: Number(form.reorderLevel) || 0,
-      };
-      if (editing) {
-        await api.put(`/products/${editing._id}`, payload);
-      } else {
-        await api.post('/products', payload);
-      }
-      setShowForm(false);
-      load();
-    } catch (err) {
-      setError(err.response?.data?.message || 'Something went wrong');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const changeView = (next) => { setView(next); localStorage.setItem(VIEW_KEY, next); };
 
   const confirmDelete = async () => {
     setBusy(true);
     try {
       await api.delete(`/products/${deleting._id}`);
-      setDeleting(null);
+      toast('Product deleted');
       load();
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not delete product');
-      setDeleting(null);
-    } finally {
-      setBusy(false);
-    }
+      toast(err.response?.data?.message || 'Could not delete product', 'bad');
+    } finally { setBusy(false); setDeleting(null); }
   };
 
-  const stockBadge = (p) => {
-    if (p.stock <= 0) return { label: 'Out of stock', tone: 'bad' };
-    if (p.stock <= p.reorderLevel) return { label: 'Low stock', tone: 'warn' };
-    return { label: 'In stock', tone: 'good' };
-  };
-
-  const openAdjust = (p) => {
-    setAdjusting(p);
-    setAdjustQty('');
-    setAdjustReason('');
-    setAdjustError('');
-  };
-
+  const openAdjust = (p) => { setAdjusting(p); setAdjust({ qty: '', reason: '' }); setError(''); };
   const submitAdjust = async (e) => {
     e.preventDefault();
-    const qty = Number(adjustQty);
-    if (!qty) {
-      setAdjustError('Enter a non-zero quantity');
-      return;
-    }
     setBusy(true);
-    setAdjustError('');
+    setError('');
     try {
-      await api.patch(`/products/${adjusting._id}/stock`, { adjustment: qty, reason: adjustReason });
+      await api.patch(`/products/${adjusting._id}/stock`, { adjustment: Number(adjust.qty), reason: adjust.reason });
       setAdjusting(null);
+      toast('Stock updated');
       load();
     } catch (err) {
-      setAdjustError(err.response?.data?.message || 'Could not adjust stock');
-    } finally {
-      setBusy(false);
-    }
+      setError(err.response?.data?.message || 'Could not adjust stock');
+    } finally { setBusy(false); }
   };
 
+  const fetchAll = () => api.get('/products', { params: { ...filters, export: 'true' } }).then((res) => res.data.items);
   const exportCsv = async () => {
-    const res = await api.get('/products', { params: { search: debouncedSearch, category: categoryFilter, lowStock: lowStockOnly || undefined, export: 'true' } });
-    exportToCSV(
-      'products.csv',
-      res.data.items.map((p) => ({
-        Name: p.name,
-        SKU: p.sku,
-        Barcode: p.barcode || '',
-        Category: p.category?.name || '',
-        Unit: p.unit,
-        'Cost Price': p.costPrice,
-        'Sell Price': p.sellPrice,
-        Stock: p.stock,
-        'Reorder Level': p.reorderLevel,
-      }))
-    );
+    exportToCSV('products.csv', (await fetchAll()).map((p) => ({
+      Name: p.name, SKU: p.sku, Barcode: p.barcode || '', Category: p.category?.name || '', Unit: p.unit,
+      'Cost Price': p.costPrice, 'Sell Price': p.sellPrice, Stock: p.stock, 'Reorder Level': p.reorderLevel, Description: p.description || '',
+    })));
   };
 
-  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  const actionsFor = (p) => canManage && (
+    <div className="row-actions">
+      <IconButton label={`Adjust stock of ${p.name}`} icon={SlidersHorizontal} onClick={() => openAdjust(p)} />
+      <IconButton label={`Edit ${p.name}`} icon={Pencil} onClick={() => setEditing(p)} />
+      <IconButton label={`Print labels for ${p.name}`} icon={Barcode} onClick={() => setLabels([p])} />
+      <IconButton label={`Delete ${p.name}`} icon={Trash2} className="danger" onClick={() => setDeleting(p)} />
+    </div>
+  );
+  const alertDays = settings.expiryAlertDays ?? 30;
+  const filtered = search || category || status;
 
   return (
     <PageShell
       title="Products"
-      subtitle="Manage your product catalog and stock levels."
+      subtitle={`${total} ${filtered ? 'matching' : 'in your catalog'}`}
       actions={
         <>
-          {canManage && <Link to="/products/stock-history" className="btn"><History size={17} /> Stock history</Link>}
-          <button className="btn" onClick={exportCsv}><FileDown size={17} /> Export CSV</button>
-          {canManage && <button className="btn btn-primary" onClick={openNew}><Plus size={17} /> New product</button>}
+          <Menu
+            className="btn"
+            button={<><Ellipsis size={17} /> More</>}
+            items={[
+              canManage && { label: 'Import from CSV', icon: FileUp, onClick: () => setImporting(true) },
+              { label: 'Export to CSV', icon: FileDown, onClick: exportCsv },
+              canManage && items.length > 0 && { label: 'Print barcode labels', icon: Barcode, onClick: async () => setLabels(await fetchAll()) },
+              canManage && { label: 'Stock history', icon: History, to: '/products/stock-history' },
+            ]}
+          />
+          {canManage && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={17} /> New product</button>}
         </>
       }
     >
       <div className="toolbar">
         <SearchInput value={search} onChange={setSearch} placeholder="Search name, SKU or barcode…" />
-        <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} aria-label="Category">
+        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
           <option value="">All categories</option>
           {categories.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
         </select>
-        <label className="check">
-          <input type="checkbox" checked={lowStockOnly} onChange={(e) => setLowStockOnly(e.target.checked)} />
-          Low stock only
-        </label>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
+          {SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <div className="segmented" role="group" aria-label="Stock status">
+          {STATUSES.map(([value, label]) => <button key={label} type="button" aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</button>)}
+        </div>
+        <div className="segmented view-switch push" role="group" aria-label="View">
+          <button type="button" aria-pressed={view === 'list'} aria-label="List" title="List" onClick={() => changeView('list')}><List size={18} /></button>
+          <button type="button" aria-pressed={view === 'grid'} aria-label="Grid" title="Grid" onClick={() => changeView('grid')}><LayoutGrid size={18} /></button>
+        </div>
       </div>
 
-      {error && !showForm && <Alert standalone>{error}</Alert>}
+      {error && !adjusting && <Alert standalone>{error}</Alert>}
 
       {loading && items.length === 0 ? (
         <Loading />
       ) : items.length === 0 ? (
-        <EmptyState icon={Package} title="No products found">Try a different search or clear the filters.</EmptyState>
+        <EmptyState icon={Package} title={filtered ? 'No products match' : 'No products yet'}>{filtered ? 'Try a different search or clear the filters.' : 'Add your first product, or import a list from CSV.'}</EmptyState>
       ) : (
         <>
-          <div className={`table-wrap${loading ? ' is-refreshing' : ''}`}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th>Category</th>
-                  <th className="num">Price</th>
-                  <th className="num">In stock</th>
-                  <th>Status</th>
-                  {canManage && <th className="num">Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((p) => {
-                  const badge = stockBadge(p);
-                  return (
-                    <tr key={p._id}>
-                      <td className="cell-main">{p.name}<div className="cell-sub">{p.sku}</div></td>
-                      <td className="muted" data-label="Category">{p.category?.name || 'Uncategorized'}</td>
-                      <td className="num strong" data-label="Price">{formatMoney(p.sellPrice, symbol)}</td>
-                      <td className="num nowrap" data-label="In stock"><span><b>{p.stock}</b> <span className="subtle">{p.unit}</span></span></td>
-                      <td className="cell-status"><Badge tone={badge.tone}>{badge.label}</Badge></td>
-                      {canManage && (
-                        <td className="cell-actions">
-                          <div className="row-actions">
-                            <IconButton label={`Adjust stock of ${p.name}`} icon={SlidersHorizontal} onClick={() => openAdjust(p)} />
-                            <IconButton label={`Edit ${p.name}`} icon={Pencil} onClick={() => openEdit(p)} />
-                            <IconButton label={`Delete ${p.name}`} icon={Trash2} className="danger" onClick={() => setDeleting(p)} />
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          {view === 'grid' ? (
+            <ul className={`catalog${loading ? ' is-refreshing' : ''}`}>
+              {items.map((p) => {
+                const [label, tone] = stockBadge(p);
+                return (
+                  <li key={p._id} className="card catalog-item">
+                    <Thumb product={p} className="cover" />
+                    <div className="catalog-body">
+                      <h2>{p.name}</h2>
+                      <span className="cell-sub">{p.category?.name || 'Uncategorized'}</span>
+                      <div className="catalog-price"><strong className="mono">{money(p.sellPrice)}</strong><Badge tone={tone}>{tone === 'good' ? `${p.stock} ${p.unit}` : tone === 'warn' ? `${p.stock} left` : label}</Badge></div>
+                      <Expiry date={p.expiryDate} alertDays={alertDays} />
+                    </div>
+                    {actionsFor(p)}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className={`table-wrap${loading ? ' is-refreshing' : ''}`}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Category</th>
+                    <th className="num">Price</th>
+                    <th className="num">In stock</th>
+                    <th>Status</th>
+                    {canManage && <th className="num">Actions</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((p) => {
+                    const [label, tone] = stockBadge(p);
+                    return (
+                      <tr key={p._id}>
+                        <td className="cell-main"><div className="person"><Thumb product={p} /><div>{p.name}<div className="cell-sub">{p.sku}</div></div></div></td>
+                        <td className="muted" data-label="Category">{p.category?.name || 'Uncategorized'}</td>
+                        <td className="num strong" data-label="Price">{money(p.sellPrice)}</td>
+                        <td className="num nowrap" data-label="In stock"><span><b>{p.stock}</b> <span className="subtle">{p.unit}</span></span></td>
+                        <td className="cell-status"><div><Badge tone={tone}>{label}</Badge><Expiry date={p.expiryDate} alertDays={alertDays} /></div></td>
+                        {canManage && <td className="cell-actions">{actionsFor(p)}</td>}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
           <Pagination page={page} pages={pages} onChange={setPage} />
         </>
       )}
 
-      {showForm && (
-        <Modal title={editing ? 'Edit product' : 'New product'} onClose={() => setShowForm(false)} width={620}>
-          <form onSubmit={submit} className="stack">
-            <Field label="Product name"><input value={form.name} onChange={set('name')} required autoFocus /></Field>
-            <div className="grid-2 keep-2">
-              <Field label="SKU"><input value={form.sku} onChange={set('sku')} required /></Field>
-              <Field label="Barcode"><input value={form.barcode} onChange={set('barcode')} /></Field>
-            </div>
-            <div className="grid-2 keep-2">
-              <Field label="Category">
-                <select value={form.category} onChange={set('category')}>
-                  <option value="">Uncategorized</option>
-                  {categories.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
-                </select>
-              </Field>
-              <Field label="Unit"><input value={form.unit} onChange={set('unit')} placeholder="pcs, kg, box…" /></Field>
-            </div>
-            <div className="grid-2 keep-2">
-              <Field label={`Cost price (${symbol})`}><input type="number" inputMode="decimal" step="0.01" min="0" value={form.costPrice} onChange={set('costPrice')} required /></Field>
-              <Field label={`Sell price (${symbol})`}><input type="number" inputMode="decimal" step="0.01" min="0" value={form.sellPrice} onChange={set('sellPrice')} required /></Field>
-            </div>
-            <div className="grid-2 keep-2">
-              <Field label="Stock quantity"><input type="number" inputMode="numeric" min="0" value={form.stock} onChange={set('stock')} required /></Field>
-              <Field label="Reorder level"><input type="number" inputMode="numeric" min="0" value={form.reorderLevel} onChange={set('reorderLevel')} /></Field>
-            </div>
-            <Field label="Description"><textarea rows={2} value={form.description} onChange={set('description')} /></Field>
-            <Alert>{error}</Alert>
-            <FormActions busy={busy} onCancel={() => setShowForm(false)} label={editing ? 'Save changes' : 'Add product'} />
-          </form>
-        </Modal>
+      {editing && (
+        <ProductForm
+          product={editing === 'new' ? null : editing}
+          categories={categories}
+          onClose={() => setEditing(null)}
+          onSaved={(message) => { setEditing(null); toast(message); load(); }}
+        />
       )}
+      {labels && <LabelsModal products={labels} onClose={() => setLabels(null)} />}
+      {importing && <ImportModal onClose={() => setImporting(false)} onImported={() => { load(); loadCategories(); }} />}
 
       {adjusting && (
         <Modal title="Adjust stock" onClose={() => setAdjusting(null)} width={420}>
           <form onSubmit={submitAdjust} className="stack">
-            <div className="summary-line"><span className="strong">{adjusting.name}</span><span><b>{adjusting.stock}</b> {adjusting.unit} now</span></div>
-            <Field label="Quantity change" hint="Use a positive number to add stock, or a negative one to remove it.">
-              <input type="number" value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} placeholder="10 or -5" required autoFocus />
+            <div className="summary-line"><span className="strong">{adjusting.name}</span><span className="nowrap"><b>{adjusting.stock}</b> {adjusting.unit} now</span></div>
+            <Field label="Quantity change" hint={Number(adjust.qty) ? `New stock will be ${adjusting.stock + Number(adjust.qty)} ${adjusting.unit}.` : 'Use a positive number to add stock, or a negative one to remove it.'}>
+              <input type="number" step="any" value={adjust.qty} onChange={(e) => setAdjust({ ...adjust, qty: e.target.value })} placeholder="10 or -5" required autoFocus />
             </Field>
-            <Field label="Reason"><input value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} placeholder="Damaged, recount…" /></Field>
-            <Alert>{adjustError}</Alert>
+            <Field label="Reason"><input value={adjust.reason} onChange={(e) => setAdjust({ ...adjust, reason: e.target.value })} placeholder="Damaged, recount…" /></Field>
+            <Alert>{error}</Alert>
             <FormActions busy={busy} onCancel={() => setAdjusting(null)} label="Save adjustment" />
           </form>
         </Modal>
       )}
 
       {deleting && (
-        <ConfirmModal
-          title="Delete product?"
-          message={`This will permanently delete "${deleting.name}".`}
-          confirmLabel="Delete product"
-          busy={busy}
-          onConfirm={confirmDelete}
-          onClose={() => setDeleting(null)}
-        />
+        <ConfirmModal title="Delete product?" message={`This will permanently delete "${deleting.name}".`} confirmLabel="Delete product" busy={busy} onConfirm={confirmDelete} onClose={() => setDeleting(null)} />
       )}
     </PageShell>
   );

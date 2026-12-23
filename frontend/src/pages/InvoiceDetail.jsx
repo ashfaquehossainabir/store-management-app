@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Download, ArrowLeft, Ban, Banknote, Trash2, RotateCcw, Printer } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import Modal from '../components/Modal';
 import ConfirmModal from '../components/ConfirmModal';
+import Receipt from '../components/Receipt';
+import { toast } from '../components/Toaster';
 import { Alert, Field, FormActions, Loading, PaymentBadge } from '../components/ui';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import { MONEY_METHODS } from '../utils/payments';
 import { formatMoney } from '../utils/currency';
 import { downloadBlob } from '../utils/download';
 
@@ -22,6 +24,7 @@ export default function InvoiceDetail() {
   const [store, setStore] = useState(null);
   const [showPayModal, setShowPayModal] = useState(false);
   const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState('cash');
   const [showVoidConfirm, setShowVoidConfirm] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showRefundModal, setShowRefundModal] = useState(false);
@@ -32,7 +35,7 @@ export default function InvoiceDetail() {
 
   const load = () => {
     setLoading(true);
-    api.get(`/sales/${id}`).then((res) => { setSale(res.data); setPayAmount(res.data.amountPaid); }).finally(() => setLoading(false));
+    api.get(`/sales/${id}`).then((res) => { setSale(res.data); setPayAmount(res.data.dueAmount.toFixed(2)); }).finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -50,9 +53,11 @@ export default function InvoiceDetail() {
     setBusy(true);
     setError('');
     try {
-      const res = await api.patch(`/sales/${id}/payment`, { amountPaid: Number(payAmount) });
+      const res = await api.patch(`/sales/${id}/payment`, { amountPaid: Math.min(sale.amountPaid + Number(payAmount), sale.total), method: payMethod });
       setSale(res.data);
+      setPayAmount(res.data.dueAmount.toFixed(2));
       setShowPayModal(false);
+      toast('Payment recorded');
     } catch (err) {
       setError(err.response?.data?.message || 'Could not update payment');
     } finally { setBusy(false); }
@@ -138,7 +143,7 @@ export default function InvoiceDetail() {
           <div className="invoice-top">
             <div>
               <div className="muted">Billed to</div>
-              <div className="invoice-customer">{sale.customerName}</div>
+              <div className="invoice-customer">{sale.customer ? <Link to={`/customers/${sale.customer}`}>{sale.customerName}</Link> : sale.customerName}</div>
               {sale.customerPhone && <div className="muted mono">{sale.customerPhone}</div>}
             </div>
             <PaymentBadge sale={sale} />
@@ -166,6 +171,7 @@ export default function InvoiceDetail() {
             {sale.tax > 0 && <div><dt>Tax ({sale.taxRate}%)</dt><dd>{money(sale.tax)}</dd></div>}
             <div className="totals-main"><dt>Total</dt><dd>{money(sale.total)}</dd></div>
             <div><dt>Amount paid</dt><dd>{money(sale.amountPaid)}</dd></div>
+            {sale.amountPaid - sale.total > 0.004 && <div><dt>Change given</dt><dd>{money(sale.amountPaid - sale.total)}</dd></div>}
             {sale.refundedAmount > 0 && <div className="text-warn"><dt>Refunded</dt><dd>-{money(sale.refundedAmount)}</dd></div>}
             {sale.dueAmount > 0 && <div className="text-bad strong"><dt>Balance due</dt><dd>{money(sale.dueAmount)}</dd></div>}
           </dl>
@@ -214,44 +220,18 @@ export default function InvoiceDetail() {
         </aside>
       </div>
 
-      {/* Rendered outside the app root so printing outputs only the receipt. */}
-      {createPortal(
-      <div id="receipt-print-area">
-        <div className="receipt-store-name">{store?.storeName || 'Store'}</div>
-        {store?.address && <div className="receipt-line">{store.address}</div>}
-        {store?.phone && <div className="receipt-line">{store.phone}</div>}
-        <div className="receipt-divider" />
-        <div className="receipt-line">{sale.invoiceNumber}</div>
-        <div className="receipt-line">{new Date(sale.createdAt).toLocaleString()}</div>
-        <div className="receipt-line">Cashier: {sale.cashierName}</div>
-        {sale.customerName && sale.customerName !== 'Walk-in Customer' && <div className="receipt-line">Customer: {sale.customerName}</div>}
-        <div className="receipt-divider" />
-        {sale.items.map((it, i) => (
-          <div className="receipt-item" key={i}>
-            <div className="receipt-item-name">{it.name} × {it.quantity}</div>
-            <div className="receipt-item-total">{formatMoney(it.total, symbol)}</div>
-          </div>
-        ))}
-        <div className="receipt-divider" />
-        <div className="receipt-item"><span>Subtotal</span><span>{formatMoney(sale.subtotal, symbol)}</span></div>
-        {sale.discount > 0 && <div className="receipt-item"><span>Discount</span><span>-{formatMoney(sale.discount, symbol)}</span></div>}
-        {sale.tax > 0 && <div className="receipt-item"><span>Tax</span><span>{formatMoney(sale.tax, symbol)}</span></div>}
-        <div className="receipt-item receipt-total"><span>Total</span><span>{formatMoney(sale.total, symbol)}</span></div>
-        <div className="receipt-item"><span>Paid</span><span>{formatMoney(sale.amountPaid, symbol)}</span></div>
-        {sale.dueAmount > 0 && <div className="receipt-item"><span>Due</span><span>{formatMoney(sale.dueAmount, symbol)}</span></div>}
-        <div className="receipt-divider" />
-        <div className="receipt-thanks">Thank you for your purchase!</div>
-      </div>,
-        document.body
-      )}
+      {store && <Receipt sale={sale} store={store} />}
 
       {showPayModal && (
         <Modal title="Record payment" onClose={() => setShowPayModal(false)} width={400}>
           <form onSubmit={submitPayment} className="stack">
-            <div className="summary-line"><span>Invoice total</span><b>{money(sale.total)}</b></div>
-            <Field label={`Total paid so far (${symbol})`} hint="Include earlier payments in this amount.">
-              <input type="number" inputMode="decimal" min="0" step="0.01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} required autoFocus />
-            </Field>
+            <div className="summary-line"><span>Balance due</span><b>{money(sale.dueAmount)}</b></div>
+            <div className="grid-2 keep-2">
+              <Field label={`Amount received (${symbol})`}>
+                <input type="number" inputMode="decimal" min="0.01" step="0.01" max={sale.dueAmount.toFixed(2)} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} required autoFocus />
+              </Field>
+              <Field label="Paid by"><select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{MONEY_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select></Field>
+            </div>
             <Alert>{error}</Alert>
             <FormActions busy={busy} onCancel={() => setShowPayModal(false)} label="Save payment" />
           </form>

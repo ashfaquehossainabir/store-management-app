@@ -41,11 +41,11 @@ async function seed() {
   let categories;
   if (categoryCount === 0) {
     categories = await Category.create([
-      { name: 'Groceries', description: 'Everyday grocery items' },
-      { name: 'Beverages', description: 'Drinks and juices' },
-      { name: 'Snacks', description: 'Chips, biscuits, and snacks' },
-      { name: 'Household', description: 'Cleaning and household supplies' },
-      { name: 'Personal Care', description: 'Health and personal care items' },
+      { name: 'Groceries', description: 'Everyday grocery items', color: 'good' },
+      { name: 'Beverages', description: 'Drinks and juices', color: 'info' },
+      { name: 'Snacks', description: 'Chips, biscuits, and snacks', color: 'warn' },
+      { name: 'Household', description: 'Cleaning and household supplies', color: 'violet' },
+      { name: 'Personal Care', description: 'Health and personal care items', color: 'bad' },
     ]);
     console.log('Seeded categories');
   } else {

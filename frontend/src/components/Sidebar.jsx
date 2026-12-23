@@ -37,7 +37,8 @@ export default function Sidebar({ variant, user, storeName, onToggle, toggleOpen
         ))}
       </nav>
 
-      {!rail && <div className="nav-theme"><ThemeToggle labelled /></div>}
+      {/* On larger screens the theme switch lives in the top bar. */}
+      {variant === 'drawer' && <div className="nav-theme"><ThemeToggle labelled /></div>}
 
       <div className="nav-foot">
         <button type="button" className="nav-user" onClick={onOpenAccount} aria-haspopup="dialog" aria-label={`Account settings for ${user?.name}`} title="Account settings">
@@ -52,7 +53,6 @@ export default function Sidebar({ variant, user, storeName, onToggle, toggleOpen
             </>
           )}
         </button>
-        {rail && <ThemeToggle />}
       </div>
     </aside>
   );

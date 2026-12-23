@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Save } from 'lucide-react';
+import { DatabaseBackup, Save } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import { Alert, Field, Loading } from '../components/ui';
+import { toast } from '../components/Toaster';
 import api from '../api/axios';
+import { downloadBlob } from '../utils/download';
+import { toInputDate } from '../utils/date';
 
 const CURRENCIES = [
   { code: 'USD', symbol: '$' },
@@ -19,8 +22,8 @@ export default function Settings() {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
+  const [backingUp, setBackingUp] = useState(false);
 
   useEffect(() => {
     api.get('/settings').then((res) => setForm(res.data)).finally(() => setLoading(false));
@@ -30,16 +33,23 @@ export default function Settings() {
     e.preventDefault();
     setBusy(true);
     setError('');
-    setSaved(false);
     try {
       const res = await api.put('/settings', form);
       setForm(res.data);
       window.dispatchEvent(new CustomEvent('sf-settings-saved', { detail: res.data }));
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
+      toast('Settings saved');
     } catch (err) {
       setError(err.response?.data?.message || 'Could not save settings');
     } finally { setBusy(false); }
+  };
+
+  const backup = async () => {
+    setBackingUp(true);
+    try {
+      await downloadBlob(api.get('/backup', { responseType: 'blob' }), `storeflow-backup-${toInputDate(new Date())}.json`);
+    } catch {
+      toast('Could not prepare the backup', 'bad');
+    } finally { setBackingUp(false); }
   };
 
   const setCurrency = (code) => {
@@ -95,18 +105,39 @@ export default function Settings() {
 
         <section className="settings-section">
           <div>
-            <h2>Invoices and stock</h2>
-            <p className="muted">Defaults for numbering and stock alerts.</p>
+            <h2>Sales and receipts</h2>
+            <p className="muted">The goal shows on the dashboard. Set it to 0 to hide it.</p>
+          </div>
+          <div className="stack">
+            <div className="grid-2">
+              <Field label={`Daily sales goal (${form.currencySymbol})`}><input type="number" inputMode="decimal" min="0" step="any" value={form.dailyGoal ?? 0} onChange={setNumber('dailyGoal')} /></Field>
+              <Field label="Invoice number prefix"><input value={form.invoicePrefix} onChange={set('invoicePrefix')} /></Field>
+            </div>
+            <Field label="Message at the bottom of receipts"><input value={form.receiptFooter ?? ''} onChange={set('receiptFooter')} maxLength={120} /></Field>
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <div>
+            <h2>Stock alerts</h2>
+            <p className="muted">When the bell in the top bar should warn you.</p>
           </div>
           <div className="grid-2">
-            <Field label="Invoice number prefix"><input value={form.invoicePrefix} onChange={set('invoicePrefix')} /></Field>
-            <Field label="Low stock threshold"><input type="number" inputMode="numeric" min="0" value={form.lowStockThreshold} onChange={setNumber('lowStockThreshold')} /></Field>
+            <Field label="Reorder level for new products"><input type="number" inputMode="numeric" min="0" value={form.lowStockThreshold} onChange={setNumber('lowStockThreshold')} /></Field>
+            <Field label="Warn before expiry (days)"><input type="number" inputMode="numeric" min="0" value={form.expiryAlertDays ?? 30} onChange={setNumber('expiryAlertDays')} /></Field>
           </div>
+        </section>
+
+        <section className="settings-section">
+          <div>
+            <h2>Backup</h2>
+            <p className="muted">A copy of all your store's data in one file. Passwords are not included.</p>
+          </div>
+          <div><button type="button" className="btn" onClick={backup} disabled={backingUp}><DatabaseBackup size={17} /> {backingUp ? 'Preparing…' : 'Download backup'}</button></div>
         </section>
 
         <div className="settings-foot">
           <Alert>{error}</Alert>
-          <Alert tone="good">{saved && 'Settings saved.'}</Alert>
           <button type="submit" className="btn btn-primary" disabled={busy}><Save size={17} /> {busy ? 'Saving…' : 'Save settings'}</button>
         </div>
       </form>

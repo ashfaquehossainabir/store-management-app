@@ -1,65 +1,119 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingCart, Package, Users, TrendingUp, ClipboardList, PackageCheck, Receipt, Banknote } from 'lucide-react';
+import { ShoppingCart, Package, TrendingUp, ClipboardList, PackageCheck, Receipt, CreditCard } from 'lucide-react';
 import PageShell from '../components/PageShell';
-import StatCard from '../components/StatCard';
-import StatGrid from '../components/StatGrid';
 import ColumnChart from '../components/ColumnChart';
+import Delta from '../components/Delta';
+import ShareBar from '../components/ShareBar';
 import { Avatar, Badge, EmptyState, Loading, PaymentBadge } from '../components/ui';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
-import { formatMoney } from '../utils/currency';
-import { lastSevenDays } from '../utils/series';
+import { useSettings } from '../hooks/useSettings';
+import { paymentLabel } from '../utils/payments';
+import { lastDays, todayByHour } from '../utils/series';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+function DailyGoal({ revenue, goal, money, isAdmin }) {
+  if (!(goal > 0)) {
+    return isAdmin ? <Link to="/settings" className="today-goal-link">Set a daily sales goal</Link> : null;
+  }
+  const pct = Math.round((revenue / goal) * 100);
+  return (
+    <div className="today-goal">
+      <div><span>{pct >= 100 ? 'Goal reached' : `${pct}% of today's goal`}</span><span className="mono">{money(goal)}</span></div>
+      <span className="meter"><i style={{ width: `${Math.min(100, pct)}%` }} /></span>
+    </div>
+  );
+}
+
+function Figure({ label, value, children, to, bad = false }) {
+  const body = (
+    <>
+      <span className="figure-label">{label}</span>
+      <strong className={bad ? 'text-bad' : ''}>{value}</strong>
+      <span className="figure-sub">{children}</span>
+    </>
+  );
+  return to ? <Link to={to} className="figure">{body}</Link> : <div className="figure">{body}</div>;
+}
+
 export default function Dashboard() {
   const { user } = useAuth();
-  const [loading, setLoading] = useState(true);
+  const { money, symbol } = useSettings();
   const [data, setData] = useState(null);
-  const [symbol, setSymbol] = useState('$');
+  const [failed, setFailed] = useState(false);
   const [lowStock, setLowStock] = useState([]);
+  const [days, setDays] = useState(7);
   const canManage = user?.role === 'admin' || user?.role === 'manager';
 
   useEffect(() => {
-    Promise.all([api.get('/dashboard/summary'), api.get('/settings')])
-      .then(([summaryRes, settingsRes]) => {
-        setData(summaryRes.data);
-        setSymbol(settingsRes.data.currencySymbol || '$');
-      })
-      .finally(() => setLoading(false));
+    api.get('/dashboard/summary').then((res) => setData(res.data)).catch(() => setFailed(true));
     api.get('/dashboard/low-stock').then((res) => setLowStock(res.data)).catch(() => {});
   }, []);
 
-
-  if (loading || !data) {
-    return <PageShell title="Dashboard"><Loading /></PageShell>;
+  if (!data) {
+    return (
+      <PageShell title="Dashboard">
+        {failed ? <EmptyState icon={TrendingUp} title="Couldn't load the dashboard">Check your connection and reload the page.</EmptyState> : <Loading />}
+      </PageShell>
+    );
   }
 
-  const money = (n) => formatMoney(n, symbol);
-  const week = lastSevenDays(data.weekSales);
+  const series = lastDays(data.daily, data.today, days);
   const topQty = Math.max(...data.topProducts.map((p) => p.quantitySold), 1);
 
   return (
     <PageShell
-      title={`Welcome back, ${user?.name?.split(' ')[0] || ''}`}
-      subtitle="Here's how your store is doing today."
+      title={`${greeting()}, ${user?.name?.split(' ')[0] || ''}`}
+      subtitle={new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
       actions={<Link to="/pos" className="btn btn-primary"><ShoppingCart size={17} /> New sale</Link>}
     >
-      <StatGrid>
-        <StatCard featured label="Today's revenue" value={money(data.todayRevenue)} sub={`${plural(data.todaySales, 'sale')} today`} icon={Banknote} />
-        <StatCard label="This month" value={money(data.monthRevenue)} sub={plural(data.monthSales, 'sale')} icon={TrendingUp} tone="good" />
-        <StatCard label="Products" value={data.totalProducts} sub={`${data.lowStockCount} low on stock`} icon={Package} tone="violet" />
-        <StatCard label="Customers" value={data.totalCustomers} sub="Registered" icon={Users} tone="info" />
-      </StatGrid>
+      <section className="today">
+        <div className="today-figure">
+          <h2>Today's sales</h2>
+          <strong className="mono">{money(data.todayRevenue)}</strong>
+          <p>{plural(data.todaySales, 'sale')}{data.todaySales > 0 && `, ${money(data.todayRevenue / data.todaySales)} on average`}</p>
+          <Delta now={data.todayRevenue} before={data.yesterdayRevenue} than="yesterday by now" />
+          <DailyGoal revenue={data.todayRevenue} goal={data.dailyGoal} money={money} isAdmin={user?.role === 'admin'} />
+        </div>
+        <div className="today-chart">
+          <h2>By hour</h2>
+          <ColumnChart data={todayByHour(data.hourly)} formatValue={money} symbol={symbol} caption="Today's sales by hour" />
+        </div>
+      </section>
+
+      <section className="card figures" aria-label="Store at a glance">
+        <Figure label="This month" value={money(data.monthRevenue)}><Delta now={data.monthRevenue} before={data.lastMonthRevenue} than="last month" /></Figure>
+        {data.profit ? (
+          <Figure label="Net profit this month" value={money(data.profit.net)} to="/reports" bad={data.profit.net < 0}>After {money(data.profit.expenses)} of expenses</Figure>
+        ) : (
+          <Figure label="Sales this month" value={data.monthSales}>{plural(data.totalCustomers, 'customer')} on file</Figure>
+        )}
+        <Figure label="Owed by customers" value={money(data.due.amount)} to="/customers?owing=1">{plural(data.due.count, 'unpaid invoice')}</Figure>
+        <Figure label="Low or out of stock" value={data.lowStockCount} to="/products?status=low">{data.outOfStockCount > 0 ? `${data.outOfStockCount} out of stock` : `of ${plural(data.totalProducts, 'product')}`}</Figure>
+      </section>
 
       <div className="dash-grid">
         <section className="card panel">
-          <div className="panel-head"><h2>Revenue, last 7 days</h2><span className="head-figure">{money(week.reduce((sum, d) => sum + d.value, 0))}</span></div>
-          {data.weekSales.length === 0 ? (
-            <EmptyState compact icon={TrendingUp} title="No sales this week yet">Ring up a sale and it will show here.</EmptyState>
+          <div className="panel-head">
+            <div>
+              <h2>Sales trend</h2>
+              <span className="muted">{money(series.reduce((sum, d) => sum + d.value, 0))} in {days} days</span>
+            </div>
+            <div className="segmented" role="group" aria-label="Period">
+              {[7, 30].map((n) => <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)}>{n} days</button>)}
+            </div>
+          </div>
+          {data.daily.length === 0 ? (
+            <EmptyState compact icon={TrendingUp} title="No sales yet">Ring up a sale and it will show here.</EmptyState>
           ) : (
-            <ColumnChart highlightLast data={week} formatValue={money} symbol={symbol} caption="Revenue for each of the last 7 days" />
+            <ColumnChart highlightLast data={series} formatValue={money} symbol={symbol} caption={`Sales for each of the last ${days} days`} />
           )}
         </section>
 
@@ -77,14 +131,14 @@ export default function Dashboard() {
                   <li key={p._id}>
                     <div>
                       <span className="strong truncate">{p.name}</span>
-                      <span className="num"><b className={p.stock <= 0 ? 'text-bad' : ''}>{p.stock}</b> <span className="subtle">of {p.reorderLevel}</span></span>
+                      <span className="num nowrap"><b className={p.stock <= 0 ? 'text-bad' : ''}>{p.stock}</b> <span className="subtle">left, reorder at {p.reorderLevel}</span></span>
                     </div>
                     <span className="meter warn"><i style={{ width: `${Math.min(100, (p.stock / Math.max(p.reorderLevel, 1)) * 100)}%` }} /></span>
                   </li>
                 ))}
               </ul>
               {canManage && (
-                <Link to="/purchases?reorder=1" className="btn btn-block"><ClipboardList size={17} /> Create purchase order</Link>
+                <Link to="/purchases?reorder=1" className="btn btn-block"><ClipboardList size={17} /> Reorder these</Link>
               )}
             </>
           )}
@@ -102,12 +156,12 @@ export default function Dashboard() {
               <table className="mini-table">
                 <thead><tr><th>Invoice</th><th>Customer</th><th>Payment</th><th className="num">Total</th></tr></thead>
                 <tbody>
-                  {data.recentSales.slice(0, 5).map((s) => (
+                  {data.recentSales.map((s) => (
                     <tr key={s._id}>
                       <td className="cell-main"><Link to={`/invoices/${s._id}`} className="link">{s.invoiceNumber}</Link></td>
-                      <td data-label="Customer"><span className="customer"><Avatar small name={s.customerName} />{s.customerName}</span></td>
-                      <td className="cell-status"><PaymentBadge sale={s} /></td>
-                      <td className="num strong" data-label="Total">{money(s.total)}</td>
+                      <td><span className="customer"><Avatar small name={s.customerName} />{s.customerName}</span></td>
+                      <td><PaymentBadge sale={s} /></td>
+                      <td className="num strong">{money(s.total)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -116,27 +170,34 @@ export default function Dashboard() {
           )}
         </section>
 
-        <section className="card panel">
-          <div className="panel-head"><h2>Best sellers</h2></div>
-          {data.topProducts.length === 0 ? (
-            <EmptyState compact icon={Package} title="No sales recorded yet" />
-          ) : (
-            <ul className="stock-list rank-list">
-              {data.topProducts.map((p, i) => (
-                <li key={p._id}>
-                  <span className="rank" aria-hidden="true">{i + 1}</span>
-                  <div>
+        <div className="dash-stack">
+          <section className="card panel">
+            <div className="panel-head"><h2>Best sellers</h2><span className="muted">30 days</span></div>
+            {data.topProducts.length === 0 ? (
+              <EmptyState compact icon={Package} title="No sales recorded yet" />
+            ) : (
+              <ol className="stock-list rank-list">
+                {data.topProducts.map((p) => (
+                  <li key={p._id}>
                     <div>
                       <span className="strong truncate">{p._id}</span>
-                      <span className="num nowrap"><b>{p.quantitySold} sold</b> <span className="subtle">{money(p.revenue)}</span></span>
+                      <span className="num nowrap"><b>{p.quantitySold}</b> <span className="subtle">sold</span></span>
                     </div>
                     <span className="meter"><i style={{ width: `${(p.quantitySold / topQty) * 100}%` }} /></span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+          <section className="card panel">
+            <div className="panel-head"><h2>How customers paid</h2><span className="muted">This month</span></div>
+            {data.payments.length === 0 ? (
+              <EmptyState compact icon={CreditCard} title="No payments this month" />
+            ) : (
+              <ShareBar rows={data.payments.map((p) => ({ label: paymentLabel(p._id), value: p.revenue }))} formatValue={money} />
+            )}
+          </section>
+        </div>
       </div>
     </PageShell>
   );

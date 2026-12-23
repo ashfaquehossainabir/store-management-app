@@ -6,6 +6,10 @@ const Customer = require('../models/Customer');
 const Counter = require('../models/Counter');
 const StoreSettings = require('../models/StoreSettings');
 const logActivity = require('../utils/logActivity');
+const round2 = require('../utils/round');
+const escapeRegex = require('../utils/escapeRegex');
+const { recordCash, cashHeldFor } = require('../utils/register');
+const { timeZoneOf, startOfDay, addDays, isDayKey } = require('../utils/time');
 const { protect, authorize } = require('../middleware/auth');
 const {
   newDocument,
@@ -27,23 +31,35 @@ async function getSettings() {
   return settings;
 }
 
+/** Undoes a sale: whatever has not already been refunded goes back to stock, and off the customer's totals. */
+async function reverseSale(sale, user, session) {
+  for (const item of sale.items) {
+    const quantity = item.quantity - (item.refundedQuantity || 0);
+    if (item.product && quantity > 0) {
+      await Product.findByIdAndUpdate(item.product, { $inc: { stock: quantity } }, { session });
+    }
+  }
+  if (sale.customer) {
+    const spent = sale.total - (sale.refundedAmount || 0);
+    await Customer.findByIdAndUpdate(sale.customer, { $inc: { totalPurchases: -1, totalSpent: -spent } }, { session });
+  }
+  await recordCash({ user, type: 'refund', amount: -cashHeldFor(sale), label: sale.invoiceNumber, session });
+}
+
 router.get('/', async (req, res) => {
   const { search, status, paymentStatus, from, to, page = 1, limit = 20 } = req.query;
   const query = {};
   if (search) {
-    query.$or = [
-      { invoiceNumber: new RegExp(search, 'i') },
-      { customerName: new RegExp(search, 'i') },
-      { customerPhone: new RegExp(search, 'i') },
-    ];
+    const re = new RegExp(escapeRegex(search), 'i');
+    query.$or = [{ invoiceNumber: re }, { customerName: re }, { customerPhone: re }];
   }
   if (status) query.status = status;
   if (paymentStatus) query.paymentStatus = paymentStatus;
-  if (from || to) {
-    query.createdAt = {};
-    if (from) query.createdAt.$gte = new Date(from);
-    if (to) query.createdAt.$lte = new Date(new Date(to).setHours(23, 59, 59, 999));
-  }
+  const tz = timeZoneOf(req);
+  const created = {};
+  if (isDayKey(from)) created.$gte = startOfDay(from, tz);
+  if (isDayKey(to)) created.$lt = startOfDay(addDays(to, 1), tz);
+  if (created.$gte || created.$lt) query.createdAt = created;
 
   if (req.query.export === 'true') {
     const items = await Sale.find(query).sort({ createdAt: -1 }).limit(5000);
@@ -102,7 +118,7 @@ router.post('/', authorize('admin', 'manager', 'cashier'), async (req, res) => {
         if (product.stock < qty) throw new Error(`Insufficient stock for ${product.name} (available: ${product.stock})`);
 
         const price = line.price !== undefined ? Number(line.price) : product.sellPrice;
-        const lineTotal = price * qty;
+        const lineTotal = round2(price * qty);
         subtotal += lineTotal;
 
         product.stock -= qty;
@@ -113,17 +129,19 @@ router.post('/', authorize('admin', 'manager', 'cashier'), async (req, res) => {
           name: product.name,
           sku: product.sku,
           price,
+          cost: product.costPrice,
           quantity: qty,
           total: lineTotal,
         });
       }
 
-      const discountAmount = discountType === 'percent' ? (subtotal * Number(discount || 0)) / 100 : Number(discount || 0);
+      subtotal = round2(subtotal);
+      const discountAmount = Math.min(subtotal, round2(discountType === 'percent' ? (subtotal * Number(discount || 0)) / 100 : discount || 0));
       const taxable = Math.max(0, subtotal - discountAmount);
-      const taxAmount = (taxable * Number(taxRate || 0)) / 100;
-      const total = Math.max(0, taxable + taxAmount + Number(shipping || 0));
+      const taxAmount = round2((taxable * Number(taxRate || 0)) / 100);
+      const total = Math.max(0, round2(taxable + taxAmount + Number(shipping || 0)));
       const paid = amountPaid !== undefined && amountPaid !== null ? Number(amountPaid) : total;
-      const due = Math.max(0, total - paid);
+      const due = Math.max(0, round2(total - paid));
       const paymentStatus = due <= 0 ? 'paid' : paid > 0 ? 'partial' : 'due';
 
       const seq = await Counter.nextSequence('invoice');
@@ -166,6 +184,7 @@ router.post('/', authorize('admin', 'manager', 'cashier'), async (req, res) => {
         { session }
       );
 
+      await recordCash({ user: req.user, type: 'sale', amount: cashHeldFor(sale), label: sale.invoiceNumber, session });
       result = sale;
     });
 
@@ -179,15 +198,17 @@ router.post('/', authorize('admin', 'manager', 'cashier'), async (req, res) => {
 
 router.patch('/:id/payment', authorize('admin', 'manager', 'cashier'), async (req, res) => {
   try {
-    const { amountPaid } = req.body;
+    const { amountPaid, method = 'cash' } = req.body;
     const sale = await Sale.findById(req.params.id);
     if (!sale) return res.status(404).json({ message: 'Invoice not found' });
     const paid = Number(amountPaid);
     if (Number.isNaN(paid) || paid < 0) return res.status(400).json({ message: 'Invalid amount' });
+    const received = Math.min(paid, sale.total) - Math.min(sale.amountPaid, sale.total);
     sale.amountPaid = paid;
-    sale.dueAmount = Math.max(0, sale.total - paid);
+    sale.dueAmount = Math.max(0, round2(sale.total - paid));
     sale.paymentStatus = sale.dueAmount <= 0 ? 'paid' : paid > 0 ? 'partial' : 'due';
     await sale.save();
+    if (method === 'cash') await recordCash({ user: req.user, type: 'payment', amount: received, label: sale.invoiceNumber });
     res.json(sale);
   } catch (err) {
     res.status(400).json({ message: err.message });
@@ -203,11 +224,7 @@ router.patch('/:id/void', authorize('admin', 'manager'), async (req, res) => {
       if (!sale) throw new Error('Invoice not found');
       if (sale.status === 'cancelled') throw new Error('Invoice already cancelled');
 
-      for (const item of sale.items) {
-        if (item.product) {
-          await Product.findByIdAndUpdate(item.product, { $inc: { stock: item.quantity } }, { session });
-        }
-      }
+      await reverseSale(sale, req.user, session);
       sale.status = 'cancelled';
       await sale.save({ session });
       result = sale;
@@ -250,7 +267,7 @@ router.post('/:id/refund', authorize('admin', 'manager'), async (req, res) => {
         if (qty > available) throw new Error(`Cannot refund more than ${available} of "${item.name}"`);
 
         item.refundedQuantity = alreadyRefunded + qty;
-        const lineTotal = item.price * qty;
+        const lineTotal = round2(item.price * qty);
         amount += lineTotal;
 
         refundItems.push({
@@ -269,6 +286,7 @@ router.post('/:id/refund', authorize('admin', 'manager'), async (req, res) => {
 
       if (refundItems.length === 0) throw new Error('Select at least one item to refund');
 
+      const cashBefore = cashHeldFor(sale);
       sale.refundedAmount = (sale.refundedAmount || 0) + amount;
       sale.refunds.push({
         items: refundItems,
@@ -283,6 +301,7 @@ router.post('/:id/refund', authorize('admin', 'manager'), async (req, res) => {
       if (fullyRefunded) sale.status = 'refunded';
 
       await sale.save({ session });
+      await recordCash({ user: req.user, type: 'refund', amount: cashHeldFor(sale) - cashBefore, label: sale.invoiceNumber, session });
 
       if (sale.customer) {
         await Customer.findByIdAndUpdate(sale.customer, { $inc: { totalSpent: -amount } }, { session });
@@ -318,18 +337,7 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res) => {
       // Only restore stock / customer totals if the sale was still active —
       // a voided sale already had its stock restored when it was cancelled.
       if (sale.status !== 'cancelled') {
-        for (const item of sale.items) {
-          if (item.product) {
-            await Product.findByIdAndUpdate(item.product, { $inc: { stock: item.quantity } }, { session });
-          }
-        }
-        if (sale.customer) {
-          await Customer.findByIdAndUpdate(
-            sale.customer,
-            { $inc: { totalPurchases: -1, totalSpent: -sale.total } },
-            { session }
-          );
-        }
+        await reverseSale(sale, req.user, session);
       }
 
       await sale.deleteOne({ session });
@@ -409,7 +417,7 @@ router.get('/:id/pdf', async (req, res) => {
     doc.fillColor('#1a2028').font('Helvetica').fontSize(10).text(sale.notes, 50, y + 13, { width: 495 });
   }
 
-  drawFooter(doc, `Thank you for your business — ${settings.storeName || 'My Store'}`);
+  drawFooter(doc, `${settings.receiptFooter || 'Thank you for your business'}  •  ${settings.storeName || 'My Store'}`);
   doc.end();
 });
 

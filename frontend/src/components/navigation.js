@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, ShoppingCart, Package, Tags, Users, Truck, ClipboardList,
-  Receipt, UserCog, Settings, History, BarChart3, ShieldCheck,
+  Receipt, UserCog, Settings, History, BarChart3, ShieldCheck, Coins, Wallet,
 } from 'lucide-react';
 
 const MANAGERS = ['admin', 'manager'];
@@ -12,16 +12,16 @@ const GROUPS = [
       { to: '/', end: true, label: 'Dashboard', Icon: LayoutDashboard },
       { to: '/pos', label: 'Point of Sale', Icon: ShoppingCart },
       { to: '/invoices', label: 'Invoices', Icon: Receipt },
-      { to: '/reports', label: 'Reports', Icon: BarChart3, roles: MANAGERS },
+      { to: '/register', label: 'Cash Register', Icon: Coins },
     ],
   },
   {
     heading: 'Inventory',
     items: [
       { to: '/products', end: true, label: 'Products', Icon: Package },
-      { to: '/products/stock-history', label: 'Stock History', Icon: History, roles: MANAGERS },
       { to: '/categories', label: 'Categories', Icon: Tags },
       { to: '/purchases', label: 'Purchase Orders', Icon: ClipboardList, roles: MANAGERS },
+      { to: '/products/stock-history', label: 'Stock History', Icon: History, roles: MANAGERS },
     ],
   },
   {
@@ -29,6 +29,13 @@ const GROUPS = [
     items: [
       { to: '/customers', label: 'Customers', Icon: Users },
       { to: '/suppliers', label: 'Suppliers', Icon: Truck, roles: MANAGERS },
+    ],
+  },
+  {
+    heading: 'Money',
+    items: [
+      { to: '/expenses', label: 'Expenses', Icon: Wallet, roles: MANAGERS },
+      { to: '/reports', label: 'Reports', Icon: BarChart3, roles: MANAGERS },
     ],
   },
   {
@@ -48,7 +55,7 @@ export function navGroupsFor(role) {
 /** The four most used screens, shown in the bottom bar on phones. */
 export const MOBILE_TABS = [
   { to: '/', end: true, label: 'Home', Icon: LayoutDashboard },
-  { to: '/pos', label: 'Sell', Icon: ShoppingCart },
   { to: '/invoices', label: 'Invoices', Icon: Receipt },
+  { to: '/pos', label: 'Sell', Icon: ShoppingCart, main: true },
   { to: '/products', label: 'Products', Icon: Package },
 ];

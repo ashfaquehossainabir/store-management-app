@@ -22,6 +22,8 @@ export default function Invoices() {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search);
   const [paymentStatus, setPaymentStatus] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [symbol, setSymbol] = useState('$');
@@ -36,20 +38,20 @@ export default function Invoices() {
   const load = () => {
     setLoading(true);
     api
-      .get('/sales', { params: { search: debouncedSearch, paymentStatus, page, limit: 15 } })
+      .get('/sales', { params: { search: debouncedSearch, paymentStatus, from: from || undefined, to: to || undefined, page, limit: 15 } })
       .then((res) => {
         setItems(res.data.items);
         setPages(res.data.pages || 1);
       })
       .finally(() => setLoading(false));
   };
-  useEffect(load, [debouncedSearch, paymentStatus, page]);
-  useEffect(() => setPage(1), [debouncedSearch, paymentStatus]);
+  useEffect(load, [debouncedSearch, paymentStatus, from, to, page]);
+  useEffect(() => setPage(1), [debouncedSearch, paymentStatus, from, to]);
 
   const downloadPdf = (sale) => downloadBlob(api.get(`/sales/${sale._id}/pdf`, { responseType: 'blob' }), `${sale.invoiceNumber}.pdf`);
 
   const exportCsv = async () => {
-    const res = await api.get('/sales', { params: { search: debouncedSearch, paymentStatus, export: 'true' } });
+    const res = await api.get('/sales', { params: { search: debouncedSearch, paymentStatus, from: from || undefined, to: to || undefined, export: 'true' } });
     exportToCSV(
       'invoices.csv',
       res.data.items.map((s) => ({
@@ -93,6 +95,11 @@ export default function Invoices() {
             <button key={label} type="button" aria-pressed={paymentStatus === value} onClick={() => setPaymentStatus(value)}>{label}</button>
           ))}
         </div>
+        <div className="date-range">
+          <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
+          <span className="subtle">to</span>
+          <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+        </div>
       </div>
 
       {error && !deleting && <Alert standalone>{error}</Alert>}
@@ -100,7 +107,7 @@ export default function Invoices() {
       {loading && items.length === 0 ? (
         <Loading />
       ) : items.length === 0 ? (
-        <EmptyState icon={Receipt} title="No invoices found">{search || paymentStatus ? 'Try a different search or filter.' : 'Completed sales appear here.'}</EmptyState>
+        <EmptyState icon={Receipt} title="No invoices found">{search || paymentStatus || from || to ? 'Try a different search or filter.' : 'Completed sales appear here.'}</EmptyState>
       ) : (
         <>
           <div className={`table-wrap${loading ? ' is-refreshing' : ''}`}>

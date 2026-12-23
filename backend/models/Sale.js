@@ -8,6 +8,7 @@ const saleItemSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 0 },
     quantity: { type: Number, required: true, min: 1 },
     total: { type: Number, required: true, min: 0 },
+    cost: { type: Number, min: 0 },
     refundedQuantity: { type: Number, default: 0, min: 0 },
   },
   { _id: false }

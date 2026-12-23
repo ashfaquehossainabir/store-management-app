@@ -38,7 +38,7 @@ router.put('/:id', authorize('admin'), async (req, res) => {
     const { name, role, phone, isActive, password } = req.body;
     const user = await User.findById(req.params.id).select('+password');
     if (!user) return res.status(404).json({ message: 'User not found' });
-    if (user.isMainAdmin && (role || isActive === false)) {
+    if (user.isMainAdmin && ((role && role !== user.role) || isActive === false)) {
       return res.status(400).json({ message: "The main admin's role/status cannot be changed" });
     }
     if (name !== undefined) user.name = name;

@@ -12,6 +12,9 @@ const storeSettingsSchema = new mongoose.Schema(
     taxRate: { type: Number, default: 0 },
     invoicePrefix: { type: String, default: 'INV-' },
     lowStockThreshold: { type: Number, default: 5 },
+    dailyGoal: { type: Number, default: 0, min: 0 },
+    expiryAlertDays: { type: Number, default: 30, min: 0 },
+    receiptFooter: { type: String, default: 'Thank you for your purchase!' },
     logo: { type: String, default: '' },
   },
   { timestamps: true }

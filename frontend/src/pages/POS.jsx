@@ -1,29 +1,36 @@
-import { useEffect, useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  Search, Plus, Minus, Trash2, ShoppingCart, X, UserPlus, PackageSearch, PauseCircle, PlayCircle,
-  Banknote, CreditCard, Smartphone, Landmark, Clock,
+  Search, Plus, Minus, Trash2, ShoppingCart, X, UserPlus, PackageSearch, PauseCircle, PlayCircle, Printer, CheckCircle2,
 } from 'lucide-react';
 import { PageHeader } from '../components/PageShell';
 import Modal from '../components/Modal';
+import Receipt from '../components/Receipt';
+import Thumb from '../components/Thumb';
+import { toast } from '../components/Toaster';
 import { Alert, EmptyState, Field, FormActions, IconButton, Loading } from '../components/ui';
 import api from '../api/axios';
 import { useDebounce } from '../hooks/useDebounce';
 import { useMediaQuery } from '../hooks/useMediaQuery';
-import { formatMoney } from '../utils/currency';
-import { initials } from '../utils/initials';
+import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../hooks/useSettings';
+import { round2 } from '../utils/currency';
+import { PAYMENT_METHODS } from '../utils/payments';
+import { toneOf } from '../utils/tone';
 
-const PAYMENT_METHODS = [
-  ['cash', 'Cash', Banknote],
-  ['card', 'Card', CreditCard],
-  ['mobile-banking', 'Mobile', Smartphone],
-  ['bank-transfer', 'Bank', Landmark],
-  ['due', 'Due', Clock],
-];
-const TONES = ['good', 'info', 'warn', 'violet', 'bad'];
+/** Round amounts a customer is likely to hand over, just above the total. */
+function quickCash(total) {
+  if (total <= 0) return [];
+  const amounts = [5, 10, 20, 50, 100, 500, 1000].map((note) => Math.ceil(total / note) * note).filter((n) => n > total + 0.004);
+  return [...new Set(amounts)].sort((a, b) => a - b).slice(0, 3);
+}
 
 export default function POS() {
-  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { money, symbol, settings } = useSettings();
+  const taxRate = settings.taxRate || 0;
+  const cartKey = `sf-cart-${user?._id}`;
+  const searchBox = useRef(null);
   const wide = useMediaQuery('(min-width: 1000px)');
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -31,9 +38,14 @@ export default function POS() {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 250);
   const [categoryFilter, setCategoryFilter] = useState('');
-  const [cart, setCart] = useState([]);
-  const [symbol, setSymbol] = useState('$');
-  const [taxRate, setTaxRate] = useState(0);
+  // The cart survives a refresh or a look at another screen in the middle of a sale.
+  const [cart, setCart] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(cartKey)) || [];
+    } catch {
+      return [];
+    }
+  });
 
   const [customers, setCustomers] = useState([]);
   const [customerId, setCustomerId] = useState('');
@@ -44,6 +56,9 @@ export default function POS() {
   const [discountType, setDiscountType] = useState('flat');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [amountPaid, setAmountPaid] = useState('');
+  const [note, setNote] = useState('');
+  const [showNote, setShowNote] = useState(false);
+  const [done, setDone] = useState(null);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [error, setError] = useState('');
   const [showCartMobile, setShowCartMobile] = useState(false);
@@ -56,26 +71,27 @@ export default function POS() {
   const [parkBusy, setParkBusy] = useState(false);
 
   useEffect(() => {
-    api.get('/categories').then((res) => setCategories(res.data));
-    api.get('/customers').then((res) => setCustomers(res.data));
-    api.get('/settings').then((res) => {
-      setSymbol(res.data.currencySymbol || '$');
-      setTaxRate(res.data.taxRate || 0);
-    });
+    api.get('/categories').then((res) => setCategories(res.data)).catch(() => {});
+    api.get('/customers').then((res) => setCustomers(res.data)).catch(() => {});
     loadParkedSales();
   }, []);
 
+  useEffect(() => sessionStorage.setItem(cartKey, JSON.stringify(cart)), [cart, cartKey]);
+
   const loadParkedSales = () => {
-    api.get('/parked-sales').then((res) => setParkedSales(res.data));
+    api.get('/parked-sales').then((res) => setParkedSales(res.data)).catch(() => {});
   };
 
-  useEffect(() => {
+  const loadProducts = () => {
     setLoading(true);
     api
-      .get('/products', { params: { search: debouncedSearch, category: categoryFilter, limit: 40 } })
+      .get('/products', { params: { search: debouncedSearch, category: categoryFilter, sort: 'name', limit: 60 } })
       .then((res) => setProducts(res.data.items))
+      .catch(() => setError('Could not load products. Check your connection.'))
       .finally(() => setLoading(false));
-  }, [debouncedSearch, categoryFilter]);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(loadProducts, [debouncedSearch, categoryFilter]);
 
   const addToCart = (product) => {
     setCart((prev) => {
@@ -104,41 +120,54 @@ export default function POS() {
     setTimeout(() => setScanMsg((m) => (m === msg ? '' : m)), 1600);
   };
 
-  const handleSearchKeyDown = (e) => {
+  const handleSearchKeyDown = async (e) => {
     if (e.key !== 'Enter') return;
     const code = search.trim();
     if (!code) return;
-    // A hardware barcode scanner types the code and sends Enter — try an exact barcode
-    // match first (against the products currently loaded for this search) so the item
-    // is added straight to the cart instead of just filtering the grid.
-    const exact = products.find((p) => p.barcode && p.barcode === code);
-    if (exact) {
-      e.preventDefault();
-      if (exact.stock <= 0) {
-        flashScanMsg(`${exact.name} is out of stock`);
-      } else {
-        addToCart(exact);
-        flashScanMsg(`Added ${exact.name}`);
+    e.preventDefault();
+    // A scanner types the code and presses Enter faster than the product list can refresh,
+    // so the code is looked up directly.
+    try {
+      const { data } = await api.get(`/products/code/${encodeURIComponent(code)}`);
+      if (data.stock <= 0) flashScanMsg(`${data.name} is out of stock`);
+      else {
+        addToCart(data);
+        flashScanMsg(`Added ${data.name}`);
       }
       setSearch('');
+    } catch {
+      // Not a code. If the search narrowed the list to one product, add that one.
+      if (search === debouncedSearch && products.length === 1 && products[0].stock > 0) {
+        addToCart(products[0]);
+        flashScanMsg(`Added ${products[0].name}`);
+        setSearch('');
+      } else if (/^\d{6,}$/.test(code)) {
+        flashScanMsg(`No product has the code ${code}`);
+        setSearch('');
+      }
     }
   };
 
-  const subtotal = useMemo(() => cart.reduce((sum, l) => sum + l.price * l.quantity, 0), [cart]);
-  const discountAmount = discountType === 'percent' ? (subtotal * Number(discount || 0)) / 100 : Number(discount || 0);
+  const subtotal = useMemo(() => round2(cart.reduce((sum, l) => sum + round2(l.price * l.quantity), 0)), [cart]);
+  const discountAmount = Math.min(subtotal, round2(discountType === 'percent' ? (subtotal * Number(discount || 0)) / 100 : discount || 0));
   const taxable = Math.max(0, subtotal - discountAmount);
-  const taxAmount = (taxable * Number(taxRate || 0)) / 100;
-  const total = Math.max(0, taxable + taxAmount);
+  const taxAmount = round2((taxable * Number(taxRate || 0)) / 100);
+  const total = Math.max(0, round2(taxable + taxAmount));
+  // Left empty, the amount means "paid in full", or nothing yet when the sale is on credit.
+  const paid = amountPaid === '' ? (paymentMethod === 'due' ? 0 : total) : Number(amountPaid) || 0;
 
   const resetCheckoutFields = () => {
     setCart([]);
     setDiscount(0);
     setAmountPaid('');
     setCustomerId('');
+    setPaymentMethod('cash');
+    setNote('');
+    setShowNote(false);
   };
 
   const checkout = async () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || checkoutBusy) return;
     setCheckoutBusy(true);
     setError('');
     try {
@@ -148,11 +177,15 @@ export default function POS() {
         discount: Number(discount) || 0,
         discountType,
         taxRate,
-        amountPaid: amountPaid === '' ? total : Number(amountPaid),
+        amountPaid: paid,
         paymentMethod,
+        notes: note,
       });
       resetCheckoutFields();
-      navigate(`/invoices/${res.data._id}`);
+      setShowCartMobile(false);
+      setDone(res.data);
+      loadProducts();
+      window.dispatchEvent(new Event('sf-register-changed'));
     } catch (err) {
       setError(err.response?.data?.message || 'Checkout failed');
     } finally {
@@ -182,6 +215,7 @@ export default function POS() {
       resetCheckoutFields();
       setShowParkModal(false);
       setShowCartMobile(false);
+      toast('Sale put on hold');
       loadParkedSales();
     } catch (err) {
       setError(err.response?.data?.message || 'Could not park this sale');
@@ -232,18 +266,30 @@ export default function POS() {
     }
   };
 
-  const money = (n) => formatMoney(n, symbol);
   const cartCount = cart.reduce((sum, l) => sum + l.quantity, 0);
-  const paid = amountPaid === '' ? total : Number(amountPaid) || 0;
   const difference = paid - total;
-  const toneOf = (p) => TONES[Math.max(0, categories.findIndex((c) => c._id === p.category?._id)) % TONES.length];
+
+  const modalOpen = showParkModal || showNewCustomer || showHeldModal || Boolean(done);
+  const shortcuts = useRef({});
+  shortcuts.current = { F2: () => searchBox.current?.focus(), F4: openParkModal, F9: checkout };
+  useEffect(() => {
+    if (modalOpen) return undefined;
+    const onKey = (e) => {
+      const run = shortcuts.current[e.key];
+      if (!run || document.querySelector('.modal-overlay')) return;
+      e.preventDefault();
+      run();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [modalOpen]);
 
   const cartPanel = (
     <aside className="cart" aria-label="Current sale">
       <div className="cart-head">
         <h2>Current sale{cartCount > 0 && <span className="cart-count">{cartCount}</span>}</h2>
         <div className="row-actions">
-          <button className="btn btn-sm" onClick={openParkModal} disabled={cart.length === 0}><PauseCircle size={16} /> Hold</button>
+          <button className="btn btn-sm" onClick={openParkModal} disabled={cart.length === 0} title="F4"><PauseCircle size={16} /> Hold</button>
           {!wide && <IconButton label="Close cart" icon={X} size={20} onClick={() => setShowCartMobile(false)} />}
         </div>
       </div>
@@ -288,28 +334,42 @@ export default function POS() {
             </span>
           </div>
           <Field label="Amount paid">
-            <input type="number" inputMode="decimal" min="0" step="0.01" value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)} placeholder={total.toFixed(2)} />
+            <input type="number" inputMode="decimal" min="0" step="0.01" value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)} placeholder={paid.toFixed(2)} />
           </Field>
         </div>
 
         <div className="pay-methods" role="group" aria-label="Payment method">
-          {PAYMENT_METHODS.map(([value, label, Icon]) => (
+          {PAYMENT_METHODS.map(({ value, label, Icon }) => (
             <button key={value} type="button" aria-pressed={paymentMethod === value} onClick={() => setPaymentMethod(value)}><Icon size={18} strokeWidth={1.8} />{label}</button>
           ))}
         </div>
+
+        {paymentMethod === 'cash' && cart.length > 0 && (
+          <div className="quick-cash" role="group" aria-label="Cash received">
+            <button type="button" aria-pressed={amountPaid === ''} onClick={() => setAmountPaid('')}>Exact</button>
+            {quickCash(total).map((n) => <button key={n} type="button" aria-pressed={Number(amountPaid) === n} onClick={() => setAmountPaid(String(n))}>{symbol}{n.toLocaleString()}</button>)}
+          </div>
+        )}
+        {showNote ? (
+          <input className="cart-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note on the invoice" aria-label="Note on the invoice" autoFocus />
+        ) : (
+          cart.length > 0 && <button type="button" className="link-btn cart-note" onClick={() => setShowNote(true)}><Plus size={15} /> Add a note</button>
+        )}
 
         <dl className="cart-totals">
           <div><dt>Subtotal</dt><dd>{money(subtotal)}</dd></div>
           {discountAmount > 0 && <div><dt>Discount</dt><dd>-{money(discountAmount)}</dd></div>}
           {taxAmount > 0 && <div><dt>Tax ({taxRate}%)</dt><dd>{money(taxAmount)}</dd></div>}
-          {cart.length > 0 && difference > 0.004 && <div className="text-good strong"><dt>Change to give</dt><dd>{money(difference)}</dd></div>}
-          {cart.length > 0 && difference < -0.004 && <div className="text-bad strong"><dt>Left to pay</dt><dd>{money(-difference)}</dd></div>}
         </dl>
       </div>
 
       <div className="cart-checkout">
+        {cart.length > 0 && Math.abs(difference) > 0.004 && (
+          <div className={`cart-balance ${difference > 0 ? 'text-good' : 'text-bad'}`}><span>{difference > 0 ? 'Change to give' : 'Left to pay'}</span><span className="mono">{money(Math.abs(difference))}</span></div>
+        )}
+        {cart.length > 0 && difference < -0.004 && !customerId && <p className="cart-hint text-warn">Choose a customer above so you know who owes this.</p>}
         {!showParkModal && !showNewCustomer && <Alert>{error}</Alert>}
-        <button className="btn btn-primary btn-lg btn-block" disabled={cart.length === 0 || checkoutBusy} onClick={checkout}>
+        <button className="btn btn-primary btn-lg btn-block" disabled={cart.length === 0 || checkoutBusy} onClick={checkout} title="F9">
           {checkoutBusy ? 'Processing…' : <><span>Charge</span><span className="mono">{money(total)}</span></>}
         </button>
       </div>
@@ -328,6 +388,7 @@ export default function POS() {
           <div className="search">
             <Search size={18} />
             <input
+              ref={searchBox}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={handleSearchKeyDown}
@@ -335,12 +396,13 @@ export default function POS() {
               aria-label="Search products or scan barcode"
               autoFocus={wide}
             />
+            {wide && <span className="key-hints" aria-hidden="true"><kbd>F2</kbd> search <kbd>F4</kbd> hold <kbd>F9</kbd> charge</span>}
             {scanMsg && <div className="scan-msg" role="status">{scanMsg}</div>}
           </div>
           <div className="chips" role="group" aria-label="Category">
             <button type="button" aria-pressed={categoryFilter === ''} onClick={() => setCategoryFilter('')}>All</button>
             {categories.map((c) => (
-              <button key={c._id} type="button" aria-pressed={categoryFilter === c._id} onClick={() => setCategoryFilter(c._id)}>{c.name}</button>
+              <button key={c._id} type="button" aria-pressed={categoryFilter === c._id} onClick={() => setCategoryFilter(c._id)}><i className={`swatch ${toneOf(c)}`} />{c.name}</button>
             ))}
           </div>
         </div>
@@ -358,7 +420,7 @@ export default function POS() {
               return (
                 <button key={p._id} type="button" className={`product${inCart > 0 ? ' in-cart' : ''}`} onClick={() => addToCart(p)} disabled={isOut}>
                   <span className="product-top">
-                    <span className={`product-tile ${toneOf(p)}`} aria-hidden="true">{initials(p.name)}</span>
+                    <Thumb product={p} className="cover" />
                     {inCart > 0 && <span className="cart-count">{inCart}<span className="sr-only"> in cart</span></span>}
                   </span>
                   <span className="product-name">{p.name}</span>
@@ -385,6 +447,26 @@ export default function POS() {
 
       {!wide && showCartMobile && (
         <div className="cart-overlay" onClick={(e) => e.target === e.currentTarget && setShowCartMobile(false)}>{cartPanel}</div>
+      )}
+
+      {done && (
+        <Modal title={done.invoiceNumber} onClose={() => setDone(null)} width={400}>
+          <div className="sale-done">
+            <CheckCircle2 size={44} strokeWidth={1.6} />
+            {done.amountPaid - done.total > 0.004 ? (
+              <><span>Change to give</span><strong className="mono">{money(done.amountPaid - done.total)}</strong></>
+            ) : (
+              <><span>{done.dueAmount > 0 ? 'Sale saved, still to pay' : 'Paid in full'}</span><strong className="mono">{money(done.dueAmount > 0 ? done.dueAmount : done.total)}</strong></>
+            )}
+            <p className="muted">{done.customerName}, total {money(done.total)}</p>
+          </div>
+          <div className="modal-actions sale-done-actions">
+            <button type="button" className="btn btn-primary btn-lg" autoFocus onClick={() => setDone(null)}>New sale</button>
+            <button type="button" className="btn" onClick={() => window.print()}><Printer size={17} /> Print receipt</button>
+            <Link className="btn" to={`/invoices/${done._id}`}>View invoice</Link>
+          </div>
+          <Receipt sale={done} store={settings} />
+        </Modal>
       )}
 
       {showNewCustomer && (
