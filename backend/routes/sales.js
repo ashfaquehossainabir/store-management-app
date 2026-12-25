@@ -11,16 +11,7 @@ const escapeRegex = require('../utils/escapeRegex');
 const { recordCash, cashHeldFor } = require('../utils/register');
 const { timeZoneOf, startOfDay, addDays, isDayKey } = require('../utils/time');
 const { protect, authorize } = require('../middleware/auth');
-const {
-  newDocument,
-  streamPdf,
-  drawBrandHeader,
-  labelValue,
-  drawTableHeader,
-  drawTableRow,
-  drawFooter,
-  money,
-} = require('../utils/pdf');
+const { sendDocument, money, currencyPrefix, formatDate, titleCase } = require('../utils/pdf');
 
 const router = express.Router();
 router.use(protect);
@@ -356,69 +347,50 @@ router.get('/:id/pdf', async (req, res) => {
   const sale = await Sale.findById(req.params.id);
   if (!sale) return res.status(404).json({ message: 'Invoice not found' });
   const settings = await getSettings();
-  const symbol = settings.currencySymbol || '$';
+  const customer = sale.customer ? await Customer.findById(sale.customer) : null;
+  const symbol = currencyPrefix(settings);
+  const cash = (n) => money(n, symbol);
 
-  const doc = newDocument();
-  streamPdf(res, doc, `${sale.invoiceNumber}.pdf`);
+  let status = { paid: { label: 'PAID', tone: 'good' }, partial: { label: 'PARTIALLY PAID', tone: 'warn' }, due: { label: 'DUE', tone: 'bad' } }[sale.paymentStatus];
+  if (sale.status !== 'completed') status = { label: sale.status.toUpperCase(), tone: 'bad' };
 
-  drawBrandHeader(doc, settings, 'INVOICE', `#${sale.invoiceNumber}`);
+  const totals = [{ label: 'Subtotal', value: cash(sale.subtotal) }];
+  if (sale.discount > 0) totals.push({ label: 'Discount', value: cash(-sale.discount) });
+  if (sale.tax > 0) totals.push({ label: `Tax (${sale.taxRate}%)`, value: cash(sale.tax) });
+  if (sale.shipping > 0) totals.push({ label: 'Shipping', value: cash(sale.shipping) });
+  totals.push({ label: 'Total', value: cash(sale.total), strong: true });
+  totals.push({ label: 'Amount Paid', value: cash(sale.amountPaid) });
+  if (sale.refundedAmount > 0) totals.push({ label: 'Refunded', value: cash(sale.refundedAmount) });
+  if (sale.dueAmount > 0) totals.push({ label: 'Balance Due', value: cash(sale.dueAmount), due: true });
 
-  labelValue(doc, 50, 130, 'Billed To', sale.customerName, { bold: true });
-  if (sale.customerPhone) labelValue(doc, 50, 170, 'Phone', sale.customerPhone);
-  labelValue(doc, 330, 130, 'Invoice Date', new Date(sale.createdAt).toLocaleDateString(undefined, {
-    year: 'numeric', month: 'short', day: 'numeric',
-  }));
-  labelValue(doc, 330, 170, 'Payment Status', sale.paymentStatus.toUpperCase());
-  labelValue(doc, 440, 170, 'Method', (sale.paymentMethod || '').replace('-', ' '));
-
-  let y = 220;
-  const columns = [
-    { label: 'Item', x: 0, width: 210 },
-    { label: 'Price', x: 215, width: 70, align: 'right' },
-    { label: 'Qty', x: 290, width: 50, align: 'right' },
-    { label: 'Total', x: 425, width: 70, align: 'right' },
-  ];
-  drawTableHeader(doc, 50, y, columns);
-  y += 26;
-
-  sale.items.forEach((item) => {
-    if (y > 700) {
-      doc.addPage();
-      y = 60;
-      drawTableHeader(doc, 50, y, columns);
-      y += 26;
-    }
-    drawTableRow(doc, 50, y, columns, [item.name, money(item.price, symbol), item.quantity, money(item.total, symbol)]);
-    y += 22;
+  sendDocument(res, settings, {
+    title: 'INVOICE',
+    number: sale.invoiceNumber,
+    status,
+    party: {
+      heading: 'BILLED TO',
+      name: sale.customerName,
+      phone: sale.customerPhone || customer?.phone,
+      address: customer?.address,
+      email: customer?.email,
+    },
+    details: [
+      ['Invoice date', formatDate(sale.createdAt)],
+      ['Payment method', titleCase(sale.paymentMethod)],
+      ...(sale.cashierName ? [['Served by', sale.cashierName]] : []),
+    ],
+    columns: [
+      { label: '#', width: 30 },
+      { label: 'ITEM', width: 250 },
+      { label: 'PRICE', width: 90, align: 'right' },
+      { label: 'QTY', width: 45, align: 'right' },
+      { label: 'TOTAL', width: 100, align: 'right' },
+    ],
+    rows: sale.items.map((it, i) => [i + 1, it.sku ? `${it.name}\nSKU: ${it.sku}` : it.name, cash(it.price), it.quantity, cash(it.total)]),
+    totals,
+    notes: sale.notes,
+    footer: settings.receiptFooter || 'Thank you for your business',
   });
-
-  y += 10;
-  doc.moveTo(330, y).lineTo(545, y).strokeColor('#e2e5ea').lineWidth(1).stroke();
-  y += 14;
-
-  const summaryRow = (label, value, opts = {}) => {
-    doc.fillColor(opts.color || '#1a2028').font(opts.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(opts.size || 10.5);
-    doc.text(label, 330, y, { width: 130 });
-    doc.text(value, 425, y, { width: 120, align: 'right' });
-    y += 20;
-  };
-
-  summaryRow('Subtotal', money(sale.subtotal, symbol));
-  if (sale.discount > 0) summaryRow('Discount', `-${money(sale.discount, symbol)}`);
-  if (sale.tax > 0) summaryRow(`Tax (${sale.taxRate}%)`, money(sale.tax, symbol));
-  if (sale.shipping > 0) summaryRow('Shipping', money(sale.shipping, symbol));
-  summaryRow('Total', money(sale.total, symbol), { bold: true, size: 13 });
-  summaryRow('Amount Paid', money(sale.amountPaid, symbol));
-  if (sale.dueAmount > 0) summaryRow('Balance Due', money(sale.dueAmount, symbol), { color: '#d6473f', bold: true });
-
-  if (sale.notes) {
-    y += 16;
-    doc.fillColor('#6b7280').font('Helvetica').fontSize(9).text('Notes', 50, y);
-    doc.fillColor('#1a2028').font('Helvetica').fontSize(10).text(sale.notes, 50, y + 13, { width: 495 });
-  }
-
-  drawFooter(doc, `${settings.receiptFooter || 'Thank you for your business'}  •  ${settings.storeName || 'My Store'}`);
-  doc.end();
 });
 
 module.exports = router;

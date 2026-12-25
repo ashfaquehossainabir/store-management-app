@@ -133,7 +133,7 @@ export default function Users() {
                   </td>
                   <td className="cell-actions">
                     <div className="row-actions">
-                      <IconButton label={`Edit ${u.name}`} icon={Pencil} onClick={() => openEdit(u)} />
+                      <IconButton label={u.isMainAdmin && !me?.isMainAdmin ? 'Only the main admin can edit this account' : `Edit ${u.name}`} icon={Pencil} disabled={u.isMainAdmin && !me?.isMainAdmin} onClick={() => openEdit(u)} />
                       <IconButton label={`Delete ${u.name}`} icon={Trash2} className="danger" disabled={u.isMainAdmin || u._id === me?._id} onClick={() => setDeleting(u)} />
                     </div>
                   </td>

@@ -8,16 +8,7 @@ const StoreSettings = require('../models/StoreSettings');
 const escapeRegex = require('../utils/escapeRegex');
 const logActivity = require('../utils/logActivity');
 const { protect, authorize } = require('../middleware/auth');
-const {
-  newDocument,
-  streamPdf,
-  drawBrandHeader,
-  labelValue,
-  drawTableHeader,
-  drawTableRow,
-  drawFooter,
-  money,
-} = require('../utils/pdf');
+const { sendDocument, money, currencyPrefix, formatDate, titleCase } = require('../utils/pdf');
 
 const router = express.Router();
 router.use(protect);
@@ -215,69 +206,43 @@ router.get('/:id/pdf', async (req, res) => {
   const purchase = await Purchase.findById(req.params.id);
   if (!purchase) return res.status(404).json({ message: 'Purchase order not found' });
   const settings = await getSettings();
-  const symbol = settings.currencySymbol || '$';
+  const supplier = await Supplier.findById(purchase.supplier);
+  const symbol = currencyPrefix(settings);
+  const cash = (n) => money(n, symbol);
 
-  const doc = newDocument();
-  streamPdf(res, doc, `${purchase.poNumber}.pdf`);
+  const totals = [{ label: 'Subtotal', value: cash(purchase.subtotal) }];
+  if (purchase.shipping > 0) totals.push({ label: 'Shipping', value: cash(purchase.shipping) });
+  totals.push({ label: 'Total', value: cash(purchase.total), strong: true });
 
-  drawBrandHeader(doc, settings, 'PURCHASE ORDER', `#${purchase.poNumber}`);
-
-  labelValue(doc, 50, 130, 'Supplier', purchase.supplierName, { bold: true });
-  labelValue(doc, 330, 130, 'Order Date', new Date(purchase.createdAt).toLocaleDateString(undefined, {
-    year: 'numeric', month: 'short', day: 'numeric',
-  }));
-  labelValue(doc, 330, 170, 'Status', purchase.status.toUpperCase());
-  if (purchase.receivedAt) {
-    labelValue(doc, 440, 170, 'Received', new Date(purchase.receivedAt).toLocaleDateString(undefined, {
-      year: 'numeric', month: 'short', day: 'numeric',
-    }));
-  }
-
-  let y = 220;
-  const columns = [
-    { label: 'Item', x: 0, width: 190 },
-    { label: 'SKU', x: 195, width: 90 },
-    { label: 'Cost', x: 290, width: 60, align: 'right' },
-    { label: 'Qty', x: 355, width: 45, align: 'right' },
-    { label: 'Total', x: 425, width: 70, align: 'right' },
-  ];
-  drawTableHeader(doc, 50, y, columns);
-  y += 26;
-
-  purchase.items.forEach((item) => {
-    if (y > 700) {
-      doc.addPage();
-      y = 60;
-      drawTableHeader(doc, 50, y, columns);
-      y += 26;
-    }
-    drawTableRow(doc, 50, y, columns, [item.name, item.sku || '—', money(item.cost, symbol), item.quantity, money(item.total, symbol)]);
-    y += 22;
+  sendDocument(res, settings, {
+    title: 'PURCHASE ORDER',
+    number: purchase.poNumber,
+    status: { label: purchase.status.toUpperCase(), tone: { received: 'good', pending: 'warn', cancelled: 'bad' }[purchase.status] },
+    party: {
+      heading: 'SUPPLIER',
+      name: purchase.supplierName,
+      phone: supplier?.phone,
+      address: supplier?.address,
+      email: supplier?.email,
+    },
+    details: [
+      ['Order date', formatDate(purchase.createdAt)],
+      ...(purchase.receivedAt ? [['Received on', formatDate(purchase.receivedAt)]] : []),
+      ...(supplier?.contactPerson ? [['Contact person', supplier.contactPerson]] : []),
+    ],
+    columns: [
+      { label: '#', width: 30 },
+      { label: 'ITEM', width: 170 },
+      { label: 'SKU', width: 90 },
+      { label: 'COST', width: 85, align: 'right' },
+      { label: 'QTY', width: 45, align: 'right' },
+      { label: 'TOTAL', width: 95, align: 'right' },
+    ],
+    rows: purchase.items.map((it, i) => [i + 1, it.name, it.sku || '—', cash(it.cost), it.quantity, cash(it.total)]),
+    totals,
+    notes: purchase.notes,
+    footer: `Please quote ${purchase.poNumber} on your invoice and delivery note.`,
   });
-
-  y += 10;
-  doc.moveTo(330, y).lineTo(545, y).strokeColor('#e2e5ea').lineWidth(1).stroke();
-  y += 14;
-
-  const summaryRow = (label, value, opts = {}) => {
-    doc.fillColor(opts.color || '#1a2028').font(opts.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(opts.size || 10.5);
-    doc.text(label, 330, y, { width: 130 });
-    doc.text(value, 425, y, { width: 120, align: 'right' });
-    y += 20;
-  };
-
-  summaryRow('Subtotal', money(purchase.subtotal, symbol));
-  if (purchase.shipping > 0) summaryRow('Shipping', money(purchase.shipping, symbol));
-  summaryRow('Total', money(purchase.total, symbol), { bold: true, size: 13 });
-
-  if (purchase.notes) {
-    y += 16;
-    doc.fillColor('#6b7280').font('Helvetica').fontSize(9).text('Notes', 50, y);
-    doc.fillColor('#1a2028').font('Helvetica').fontSize(10).text(purchase.notes, 50, y + 13, { width: 495 });
-  }
-
-  drawFooter(doc, `${settings.storeName || 'My Store'} — Purchase Order`);
-  doc.end();
 });
 
 module.exports = router;

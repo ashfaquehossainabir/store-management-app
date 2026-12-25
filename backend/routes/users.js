@@ -38,6 +38,9 @@ router.put('/:id', authorize('admin'), async (req, res) => {
     const { name, role, phone, isActive, password } = req.body;
     const user = await User.findById(req.params.id).select('+password');
     if (!user) return res.status(404).json({ message: 'User not found' });
+    if (user.isMainAdmin && !req.user.isMainAdmin) {
+      return res.status(403).json({ message: 'Only the main admin can edit this account' });
+    }
     if (user.isMainAdmin && ((role && role !== user.role) || isActive === false)) {
       return res.status(400).json({ message: "The main admin's role/status cannot be changed" });
     }
